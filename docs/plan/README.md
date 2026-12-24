@@ -408,7 +408,7 @@ aniparty-server-go/
 
 - Vue 3 + TypeScript + Vite + pnpm。
 - Tailwind CSS v4（`@tailwindcss/vite`）+ shadcn-vue，风格 **Nova**，默认深色主题（`<html class="dark">`），zinc 色系。
-- 状态管理：Pinia。图标：`lucide-vue-next`。SHA-256：`js-sha256`（纯 JS，HTTP 非安全上下文也能用）。
+- 状态管理：Pinia。图标：`@lucide/vue`（lucide 的新包名，shadcn-vue CLI 默认安装）。SHA-256：`js-sha256`（纯 JS，HTTP 非安全上下文也能用）。Toast：`vue-sonner`。shadcn-vue 生成的组件依赖 `reka-ui` 与 `cn` 包。
 - 不引入 vue-router：用 `?playlist=<id>&item=<id>` 查询参数 + `history.replaceState` 同步当前播放。
 - **禁止引用任何外部 CDN / 在线字体 / 外链图片**，全部资源本地打包。
 
@@ -456,7 +456,7 @@ aniparty-ui-vue3/
    ├─ main.ts / App.vue / style.css
    ├─ types.ts                # 与 library.json / WS 协议对应的 TS 类型
    ├─ lib/                    # utils(cn)、时间格式化、uuid、sha256 封装
-   ├─ stores/                 # library.ts、chat.ts、presence.ts、player.ts
+   ├─ stores/                 # user.ts（身份/昵称）、library.ts、chat.ts（chat 与 presence）、player.ts
    ├─ composables/            # useSocket.ts（连接 / 重连 / 消息分发）
    ├─ components/
    │  ├─ ui/                  # shadcn-vue 生成组件

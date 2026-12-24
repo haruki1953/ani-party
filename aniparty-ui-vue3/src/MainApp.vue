@@ -1,0 +1,107 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, watch } from 'vue'
+import AppHeader from '@/components/AppHeader.vue'
+import LibraryGrid from '@/components/LibraryGrid.vue'
+import PlayerArea from '@/components/PlayerArea.vue'
+import PlaylistInfo from '@/components/PlaylistInfo.vue'
+import EpisodeList from '@/components/EpisodeList.vue'
+import OnlineUsers from '@/components/OnlineUsers.vue'
+import ChatPanel from '@/components/ChatPanel.vue'
+import NicknameDialog from '@/components/NicknameDialog.vue'
+import { Toaster } from '@/components/ui/sonner'
+import { useLibraryStore } from '@/stores/library'
+import { usePlayerStore } from '@/stores/player'
+import { useUserStore } from '@/stores/user'
+import { useSocket } from '@/composables/useSocket'
+
+const library = useLibraryStore()
+const player = usePlayerStore()
+const user = useUserStore()
+const socket = useSocket()
+
+let presenceTimer: number | undefined
+let restoredFromUrl = false
+
+// 上报当前观看状态与进度（未在观看时上报空列表 / 暂停）
+function sendPresence() {
+  if (!socket.connected.value) return
+  const active = player.hasSelection
+  socket.send({
+    type: 'presence',
+    playlistId: active ? player.playlistId : '',
+    itemId: active ? player.itemId : '',
+    position: active ? Math.round(player.currentTime * 10) / 10 : 0,
+    paused: active ? player.paused : true,
+  })
+}
+
+// 切换列表 / 集、暂停或播放：立即上报
+watch(() => [player.playlistId, player.itemId, player.paused] as const, () => sendPresence())
+// 用户拖动进度条（seeked）：立即上报
+watch(() => player.seekTick, () => sendPresence())
+// 连接（重新）建立并收到 welcome 后：上报一次当前状态
+watch(
+  () => socket.connected.value,
+  (isConnected) => {
+    if (isConnected) sendPresence()
+  },
+)
+// 修改昵称：同步给服务端（影响在线列表和后续消息）
+watch(
+  () => user.name,
+  (name) => {
+    if (socket.connected.value) socket.send({ type: 'rename', name })
+  },
+)
+// 番剧数据首次加载成功后，根据 URL 查询参数恢复上次页面
+watch(
+  () => library.library,
+  (lib) => {
+    if (lib && !restoredFromUrl) {
+      restoredFromUrl = true
+      player.restoreFromUrl()
+    }
+  },
+)
+
+onMounted(async () => {
+  socket.start()
+  // 播放中每 3 秒上报一次进度
+  presenceTimer = window.setInterval(() => {
+    if (player.hasSelection && !player.paused) sendPresence()
+  }, 3000)
+  await library.load()
+})
+
+onBeforeUnmount(() => {
+  if (presenceTimer !== undefined) window.clearInterval(presenceTimer)
+  socket.stop()
+})
+</script>
+
+<template>
+  <div class="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+    <AppHeader />
+
+    <div class="flex min-h-0 flex-1">
+      <main class="min-w-0 flex-1 overflow-y-auto">
+        <LibraryGrid v-if="!player.hasSelection" />
+        <div v-else class="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-4">
+          <PlayerArea />
+          <div class="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4">
+            <PlaylistInfo />
+            <EpisodeList />
+          </div>
+        </div>
+      </main>
+
+      <aside class="flex w-[380px] shrink-0 flex-col border-l border-border bg-card/30">
+        <OnlineUsers />
+        <ChatPanel />
+      </aside>
+    </div>
+
+    <NicknameDialog />
+    <Toaster position="top-center" :duration="2500" />
+  </div>
+</template>

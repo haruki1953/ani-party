@@ -29,7 +29,7 @@ ani-party/
 
 ## 3. 技术栈
 
-- 前端：Vue 3 + TypeScript + Vite + pnpm；Tailwind CSS v4 + shadcn-vue（Nova 风格，深色主题）；Pinia；`lucide-vue-next`；`js-sha256`。无 vue-router（用查询参数同步状态）。
+- 前端：Vue 3 + TypeScript + Vite + pnpm；Tailwind CSS v4 + shadcn-vue（Nova 风格，深色主题，生成的组件依赖 `reka-ui` 与 `cn` 包）；Pinia；`@lucide/vue`（图标）；`js-sha256`；`vue-sonner`（toast）。无 vue-router（用查询参数同步状态）。
 - 后端：Go 1.26，标准库 `net/http`（Go 1.22+ `ServeMux`），唯一第三方依赖 `github.com/coder/websocket`，日志用 `log/slog`。单包 `main`，按职责分文件。
 - 数据：`library.json`（AI 写、Go 读）、`chat.jsonl`（只追加）、媒体文件；无数据库、无管理接口。
 
