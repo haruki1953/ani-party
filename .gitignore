@@ -1,0 +1,26 @@
+# 依赖与构建产物
+node_modules/
+dist/
+release/
+aniparty-server-go/ap_public_dist/
+aniparty-server-go/aniparty-server
+aniparty-server-go/aniparty-server.exe
+*.exe
+*.log
+
+# 运行时数据与媒体（只保留占位文件）
+aniparty-server-go/ap_data/*
+!aniparty-server-go/ap_data/.gitkeep
+aniparty-server-go/ap_public_file/media/*
+!aniparty-server-go/ap_public_file/media/.gitkeep
+aniparty-server-go/tmp/
+tmp/
+
+# 环境与编辑器
+.env
+.env.local
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

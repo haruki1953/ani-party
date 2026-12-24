@@ -1,0 +1,775 @@
+# AniParty 阿ni派对 — 完整方案
+
+> 状态：方案定稿（2026-12-25），待进入实现
+> 仓库：https://github.com/haruki1953/ani-party
+> 开发机：i3（Windows，智能体开发 / 构建）；生产：2 核 2.5G 40G 硬盘 VPS（运行 opencode 维护）
+
+## 1. 项目概述
+
+AniParty 是一个自托管的「一起看」网页应用：主要用于一起看动画，偶尔当歌单播放音乐 / MV。所有人共用一个全局聊天室，彼此能看到对方正在看什么、看到哪了，可以一键跳到对方进度「一起看」，但不强制同步播放。
+
+- 仅桌面端，不做移动端适配。
+- 无账户系统，不注册不登录；前端自己生成并记住用户 UUID。
+- 无头像、不能回复 / 修改 / 删除消息；昵称随消息发送。
+- 不设后台管理。番剧数据与媒体文件由 VPS 上的 opencode（AI）直接读写文件维护。
+
+### 已确认的关键决策
+
+| 问题 | 决定 |
+| --- | --- |
+| 字幕 | 番剧尽量只下载硬字幕（内嵌）资源；转码时丢掉字幕流（硬字幕已烧在画面里） |
+| 前端布局 | 左侧番剧库 / 播放器 / 选集 / 信息，右侧固定聊天栏（含在线用户） |
+| 生产构建 | VPS 上**永不构建、永不装依赖**；后端二进制与前端 dist 都在 i3 上构建后上传 |
+| 聊天历史 | 内存保留最近 200 条，新连接补发；不做「加载更早」 |
+| 访问控制 | 完全公开；前端 `index.html` 里放一个可选 SHA-256 共享口令，仅前端实现 |
+| 第一期 | 最小可用版：番剧库 + 播放 + 聊天 + 在线进度 + 点击跳转 |
+
+## 2. 总体架构
+
+```
+ 浏览器（桌面端）
+ ┌─────────────────────────────────────────────┐
+ │  Vue3 + Vite + TS + Tailwind v4 + shadcn-vue │
+ │  ├─ 番剧库 / 播放器 / 选集 / 信息              │
+ │  ├─ 聊天栏 + 在线用户栏                       │
+ │  └─ 前端访问口令 Gate（可选）                  │
+ └───────────────┬─────────────┬───────────────┘
+        HTTP     │             │  WebSocket
+  静态文件/Range   │             │ 聊天、在线、进度
+                 ▼             ▼
+ ┌─────────────────────────────────────────────┐
+ │ aniparty-server（Go 单二进制，2C2.5G VPS）    │
+ │  ├─ 静态托管 ap_public_dist                  │
+ │  ├─ 只读托管 ap_public_data / ap_public_file │
+ │  ├─ /api/library 读取 library.json           │
+ │  ├─ /ws Hub：聊天广播 + 在线状态 + 进度       │
+ │  └─ chat.jsonl 追加写（ap_data/）             │
+ └─────────────────────────────────────────────┘
+                 ▲ 直接读写文件（不经后端 API）
+ ┌─────────────────────────────────────────────┐
+ │ VPS 上的 opencode（AI 维护）                 │
+ │  ├─ Bangumi 查资料 / AnimeGarden 找种子       │
+ │  ├─ aria2 JSON-RPC 下载到 tmp/               │
+ │  ├─ ffmpeg 转 360p 硬字幕 mp4                │
+ │  └─ 写 ap_public_data/library.json、放媒体文件 │
+ └─────────────────────────────────────────────┘
+```
+
+核心思想：**文件即数据**。AI 直接改 JSON、放文件；后端不提供管理写接口，只负责托管与实时通信。
+
+## 3. 目录结构
+
+### 3.1 开发仓库（i3 / 速龙 同步，monorepo）
+
+```
+ani-party/
+├─ AGENTS.md                       # 开发约定（i3 开发用）
+├─ .gitignore
+├─ scripts/
+│  └─ build-release.ps1            # i3 上一键构建发布包
+├─ docs/
+│  └─ plan/
+│     └─ README.md                 # 本方案
+├─ aniparty-ui-vue3/               # 前端
+├─ aniparty-server-go/             # 后端
+│  ├─ main.go
+│  ├─ config.go / library.go / chat.go / hub.go / protocol.go / media.go
+│  ├─ *_test.go
+│  ├─ go.mod / go.sum
+│  ├─ ap_public_dist/              # 前端构建产物（pnpm build 输出到这里，git 忽略）
+│  ├─ ap_public_data/
+│  │  └─ library.json              # 番剧 / 歌单数据（入库）
+│  ├─ ap_public_file/
+│  │  └─ media/                    # 媒体文件（大文件不入库，只放 .gitkeep）
+│  └─ ap_data/                     # 运行时数据（chat.jsonl 不入库，只放 .gitkeep）
+└─ aniparty-deploy-files/          # 部署到 VPS 的文件
+   ├─ README.md                    # 部署说明（首次部署 / 更新）
+   ├─ about-opencode/
+   │  ├─ AGENTS.md                 # VPS 上的 AI 运维约定
+   │  ├─ .opencode/skills/
+   │  │  ├─ add-anime/SKILL.md     # 添加一部动画
+   │  │  └─ update-anime/SKILL.md  # 跟进番剧更新
+   │  └─ scripts/
+   │     ├─ aria2_wait.sh          # 每 10 秒轮询 aria2 直至下载结束
+   │     └─ transcode_360p.sh      # ffmpeg 360p 转码封装
+   ├─ server-systemd-service/
+   │  └─ aniparty.service
+   └─ 【让vps上的opencode自己安装本项目的提示词】.md
+```
+
+### 3.2 VPS 生产目录（示例 `aniparty1225/`，目录名可改，服务默认以自身工作目录为根）
+
+```
+aniparty1225/
+├─ aniparty-server            # linux/amd64 二进制（i3 交叉编译）
+├─ ap_public_dist/            # 前端构建产物
+├─ ap_public_data/library.json
+├─ ap_public_file/media/...
+├─ ap_data/chat.jsonl
+├─ tmp/                       # aria2 下载 & 转码临时文件（不对外托管，用完清理）
+├─ AGENTS.md                  # ← about-opencode/AGENTS.md
+├─ .opencode/skills/...       # ← about-opencode/.opencode/skills/...
+└─ scripts/                   # ← about-opencode/scripts/...
+```
+
+`ap_data/`、`tmp/`、`AGENTS.md`、`.opencode/`、`scripts/`、二进制本身都不经 HTTP 暴露。
+
+## 4. 数据规范
+
+### 4.1 番剧数据 `ap_public_data/library.json`
+
+单个 JSON 文件，AI 写、Go 只读、前端通过 `/api/library` 获取。时间一律用 `+08:00` 时区（VPS 上执行命令时加 `TZ=Asia/Shanghai`）。
+
+```json
+{
+  "version": 1,
+  "updatedAt": "2026-12-24T23:50:00+08:00",
+  "playlists": [
+    {
+      "id": "261224233649",
+      "type": "anime",
+      "title": "啊啊啊啊啊啊",
+      "originalTitle": "ああああああ",
+      "cover": "/file/media/261224233649-啊啊啊啊啊啊/cover-261224234744.jpg",
+      "description": "简介……",
+      "links": [
+        { "label": "Bangumi", "url": "https://bgm.tv/subject/123456" },
+        { "label": "AnimeGarden", "url": "https://animes.garden/" }
+      ],
+      "bgmId": 123456,
+      "status": "airing",
+      "airWeekday": 4,
+      "totalEpisodes": 12,
+      "items": [
+        {
+          "id": "261224233829",
+          "title": "第1话 哈哈哈哈哈",
+          "episode": 1,
+          "description": "",
+          "duration": 1420.5,
+          "url": "/file/media/261224233649-啊啊啊啊啊啊/261224233829-第1话-哈哈哈哈哈.mp4",
+          "addedAt": "2026-12-24T23:38:29+08:00"
+        }
+      ]
+    },
+    {
+      "id": "261225101500",
+      "type": "music",
+      "title": "深夜歌单",
+      "cover": "/file/media/261225101500-深夜歌单/cover-261225101610.jpg",
+      "description": "随便听听",
+      "links": [],
+      "bgmId": null,
+      "status": "finished",
+      "airWeekday": null,
+      "totalEpisodes": null,
+      "items": [
+        {
+          "id": "261225102000",
+          "title": "夜に駆ける",
+          "episode": null,
+          "description": "",
+          "duration": 261.0,
+          "url": "/file/media/261225101500-深夜歌单/261225102000-夜に駆ける.mp4",
+          "addedAt": "2026-12-25T10:20:00+08:00"
+        }
+      ]
+    }
+  ]
+}
+```
+
+**字段说明**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `version` | number | 数据格式版本，当前固定 `1` |
+| `updatedAt` | string | 最后修改时间（ISO 8601） |
+| `playlists[].id` | string | 与媒体目录名的时间戳前缀相同，全局唯一，用作路由 / 状态标识 |
+| `playlists[].type` | string | `anime` / `music` / `mv` |
+| `playlists[].title` | string | 展示标题；`originalTitle` 可选 |
+| `playlists[].cover` | string | 封面相对 URL（`/file/...`） |
+| `playlists[].description` | string | 简介，可为空 |
+| `playlists[].links` | array | 外部链接 `{label, url}`，可为空数组 |
+| `playlists[].bgmId` | number \| null | Bangumi 条目 ID，供 AI 巡查更新用 |
+| `playlists[].status` | string | `airing`（连载中）/ `finished`（完结）/ `unknown`；只有 `airing` 会被更新巡查 |
+| `playlists[].airWeekday` | number \| null | 放送星期，ISO 8601：`1`=周一 … `7`=周日 |
+| `playlists[].totalEpisodes` | number \| null | 计划总集数 |
+| `items[].id` | string | 时间戳前缀，同一播放列表内唯一 |
+| `items[].title` | string | 展示用集标题 / 曲名 |
+| `items[].episode` | number \| null | 集数（音乐 / MV 为 `null`） |
+| `items[].description` | string | 单集简介，可为空 |
+| `items[].duration` | number | 时长（秒，小数），由 ffprobe 获取 |
+| `items[].url` | string | 媒体相对 URL（`/file/...`），JSON 里存原始中文，不手动 URL 编码 |
+| `items[].addedAt` | string | 加入时间（ISO 8601） |
+
+**写入与读取约定**
+
+- AI 写 `library.json` 必须**原子替换**：先写同目录 `library.json.tmp`，再 `mv` 覆盖 `library.json`，避免读到半个文件。
+- `items` 按集数 / 曲目顺序排列，新集追加在后。
+- JSON 用 UTF-8 原文输出中文，可读性好，便于 AI 和人工直接编辑。
+- 后端每次请求都读文件（可按 mtime 缓存解析结果，但不得长期驻留），`/api/library` 响应 `Cache-Control: no-cache`。
+- 文件不存在或 JSON 非法时，`/api/library` 返回 HTTP 500 与 `{"error":"..."}`，并在服务日志中记录原因；前端显示错误提示。
+
+### 4.2 媒体文件 `ap_public_file/media/`
+
+```
+media/
+├─ 261224233649-啊啊啊啊啊啊/              # 目录：时间戳-番剧中文名（去标点特殊字符）
+│  ├─ cover-261224234744.jpg               # 封面，尽量 ≤ 100KB
+│  ├─ 261224233829-第1话-哈哈哈哈哈.mp4      # 集：时间戳-第N话-本集标题
+│  └─ 261224234855-第2话-哈哈哈哈哈哈.mp4
+└─ 261225101500-深夜歌单/                  # 音乐播放列表同理
+   ├─ cover-261225101610.jpg
+   └─ 261225102000-夜に駆ける.mp4           # 音频：时间戳-曲名（AAC，mp4/m4a 容器）
+```
+
+**命名规则**
+
+- 时间戳统一 12 位 `YYMMDDHHmmss`，用 `TZ=Asia/Shanghai date +%y%m%d%H%M%S` 生成；同一秒冲突时等一秒再生成。
+- 名称清洗：只保留汉字、假名、拉丁字母、数字，去掉空格与所有标点 / 特殊字符，长度建议 ≤ 24 字。
+- 目录名：`<时间戳>-<清洗后的标题>`。
+- 封面：`cover-<时间戳>.jpg`（统一 JPEG）。
+- 视频：`<时间戳>-第<N>话-<清洗后的本集标题>.mp4`；没有本集标题时为 `<时间戳>-第<N>话.mp4`。
+- 音频 / MV：`<时间戳>-<清洗后的曲名>.mp4`（纯音频也封装为 mp4/m4a，见 6.3 转码）。
+- `playlists[].id` 和 `items[].id` 直接取对应名称开头的时间戳，不另起编号。
+
+### 4.3 聊天记录 `ap_data/chat.jsonl`
+
+只追加、不修改、不删除，每行一条 JSON（单行，不含换行符）：
+
+```json
+{"id":"1766660000000-0001","ts":1766660000000,"userId":"8b0c2f1e-...","name":"小明","text":"哈哈哈哈"}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | 服务端生成：`<Unix 毫秒>-<同毫秒内序号>`，全局唯一 |
+| `ts` | 服务端收到消息的 Unix 毫秒时间戳（number） |
+| `userId` | 前端传来的 UUID |
+| `name` | 发送时的昵称快照（之后改名不影响旧消息） |
+| `text` | 消息正文，已 trim，1 ~ 500 字符（按 Unicode 字符计） |
+
+- 启动时读取整个文件，逐行解析，跳过损坏行（如崩溃导致的半行），内存只保留最近 200 条。
+- 新消息：加锁 → 追加一行到文件 → 加入内存环形缓冲 → 广播。不逐条 `fsync`（进程崩溃不丢即可，系统页缓存足够）。
+- 文件不自动截断；按目前规模一年也只有几 MB。
+
+### 4.4 临时目录 `tmp/`
+
+- 位于应用根目录 `aniparty1225/tmp/`，不对外托管。
+- aria2 每个下载任务一个子目录，如 `tmp/<itemId>/`；转码输出也先放这里，成功放入 `media/` 后删除该子目录。
+- 同一时刻只处理一集动画；任务失败留下现场供排查，但要告知用户并避免堆积。
+
+## 5. 后端设计 `aniparty-server-go`
+
+### 5.1 技术选型
+
+- Go 1.26（i3 已装 go1.26.5），`go.mod` 声明 `go 1.26`。
+- HTTP：标准库 `net/http`（Go 1.22+ `ServeMux` 方法路由），不引 Web 框架。
+- WebSocket：仅一个第三方依赖 `github.com/coder/websocket`。
+- 日志：标准库 `log/slog`，输出到 stdout（systemd 下进 journald）。
+- 单包 `main`，按职责分文件，保持扁平、易读、易让 AI 改：
+
+```
+aniparty-server-go/
+├─ main.go        # 入口、flag/env、路由装配、优雅退出
+├─ config.go      # 运行配置（监听地址、根目录）
+├─ library.go     # 读取并校验 library.json
+├─ chat.go        # chat.jsonl 加载 / 追加、内存环形缓冲
+├─ hub.go         # WS 连接管理、聊天广播、在线状态、进度合并广播
+├─ protocol.go    # HTTP / WS 消息结构体与常量
+├─ media.go       # 静态文件、Range、MIME 映射、缓存头、路径安全
+└─ *_test.go      # 单元测试（httptest 为主）
+```
+
+### 5.2 运行参数
+
+| 参数 | 环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `-addr` | `AP_ADDR` | `:8080` | 监听地址 |
+| `-dir` | `AP_DIR` | `.`（当前工作目录） | 应用根目录，其下需有 `ap_public_dist`、`ap_public_data`、`ap_public_file`、`ap_data` |
+
+- 收到 `SIGINT` / `SIGTERM` 时优雅退出：停止接收新连接，向所有 WS 发关闭帧，关闭文件。
+- `http.Server` 设置 `ReadHeaderTimeout: 10s`；**不设全局 `WriteTimeout`**（WS 是长连接）。
+- 启动时确保 `ap_data/` 存在并打开 `chat.jsonl`；其他目录缺失时打印警告但不阻止启动（便于本地开发）。
+
+### 5.3 HTTP 接口
+
+| 方法与路径 | 作用 | 说明 | 缓存头 |
+| --- | --- | --- | --- |
+| `GET /`、`/assets/*`、其余非 API 路径 | 前端静态文件 | 映射 `ap_public_dist/`；找不到文件时回退 `index.html`（SPA fallback）；禁止路径穿越 | `index.html` 为 `no-cache`；`/assets/` 为 `public, max-age=31536000, immutable` |
+| `GET /data/{path}` | 公共数据文件 | 映射 `ap_public_data/`，只读、无目录列表、禁止 `..` | `no-cache` |
+| `GET /file/{path}` | 媒体文件 | 映射 `ap_public_file/`，支持 Range（`http.ServeContent`），无目录列表、禁止 `..` | `public, max-age=86400` |
+| `GET /api/library` | 获取番剧数据 | 返回 `ap_public_data/library.json` 原始内容；非法 / 缺失时 500 `{"error":"..."}` | `no-cache` |
+| `GET /api/health` | 健康检查 | `{"ok":true}` | `no-cache` |
+| `GET /ws` | WebSocket 升级 | 校验 `Origin`（为空或与请求 `Host` 同源才允许） | - |
+
+要点：
+
+- 自定义媒体 MIME 映射（不依赖系统 / 注册表）：`.mp4 → video/mp4`、`.m4a → audio/mp4`、`.mp3 → audio/mpeg`、`.webm → video/webm`、`.jpg/.jpeg → image/jpeg`、`.png → image/png`、`.webp → image/webp`、`.json → application/json; charset=utf-8`。
+- 响应加 `X-Content-Type-Options: nosniff`。
+- `ap_data/`、`tmp/`、二进制、`AGENTS.md`、`.opencode/`、`scripts/` 一律不可通过 HTTP 访问。
+- `/file/` 未命中时返回 404，不回退 `index.html`（避免把 HTML 当视频返回）。
+
+### 5.4 WebSocket 协议
+
+所有帧都是 JSON 文本，统一用 `type` 字段区分。时间均为 Unix 毫秒。
+
+#### 连接流程
+
+1. 客户端连接 `/ws` 后 10 秒内必须发送第一条 `hello`。
+2. 服务端校验 `userId`（非空，长度 ≤ 64）与 `name`（trim 后 1~24 字符，超长截断，空则给默认名 `游客`）。
+3. 若该 `userId` 已有连接，关闭旧连接（close code `4001`，reason `replaced`），新连接接管。
+4. 服务端回复 `welcome`（含最近历史 + 当前在线快照），随后以 500ms 合并节奏向所有人广播 `presence` 快照。
+
+#### 客户端 → 服务端
+
+| type | 字段 | 说明 |
+| --- | --- | --- |
+| `hello` | `userId`, `name` | 连接后第一条消息 |
+| `rename` | `name` | 修改昵称，立即体现在在线列表，后续消息使用新昵称 |
+| `chat` | `text` | 发送聊天消息 |
+| `presence` | `playlistId`, `itemId`, `position`, `paused` | 上报自己的观看状态与进度 |
+
+```json
+{ "type": "hello", "userId": "8b0c2f1e-...", "name": "小明" }
+{ "type": "chat", "text": "好看" }
+{ "type": "presence", "playlistId": "261224233649", "itemId": "261224233829", "position": 321.4, "paused": false }
+{ "type": "rename", "name": "新名字" }
+```
+
+#### 服务端 → 客户端
+
+| type | 字段 | 说明 |
+| --- | --- | --- |
+| `welcome` | `serverTime`, `history`: ChatMessage[]（旧→新，最多 200 条）, `users`: PresenceUser[] | 对 `hello` 的回应 |
+| `chat` | `message`: ChatMessage | 广播每条新消息（包括发送者自己） |
+| `presence` | `users`: PresenceUser[] | 在线用户全量快照（有变化时合并广播） |
+| `error` | `code`, `message` | 非致命错误提示，如 `rate_limited`、`invalid_message` |
+
+```json
+{
+  "type": "welcome",
+  "serverTime": 1766666666666,
+  "history": [
+    { "id": "1766660000000-0001", "ts": 1766660000000, "userId": "8b0c...", "name": "小红", "text": "开始了" }
+  ],
+  "users": [
+    {
+      "userId": "8b0c...",
+      "name": "小红",
+      "playlistId": "261224233649",
+      "itemId": "261224233829",
+      "position": 321.4,
+      "paused": false,
+      "updatedAt": 1766666600000
+    }
+  ]
+}
+```
+
+```json
+{ "type": "presence", "users": [ /* PresenceUser[] */ ] }
+{ "type": "error", "code": "rate_limited", "message": "发言太快了，歇一下吧" }
+```
+
+#### 在线状态与进度
+
+- 服务端维护 `map[userId]PresenceUser`，以 WS 连接存活为在线依据；连接断开立即移除并触发广播。
+- `PresenceUser` 初始为 `{userId, name, playlistId: "", itemId: "", position: 0, paused: true, updatedAt: 现在}`。
+- 客户端上报时机：切换曲目 / 集、播放、暂停、拖动进度（seeked 后）、播放中每 3 秒一次。
+- 服务端对 `presence` 做基本校验（`position` 为非负有限数，字符串长度受限），更新 `updatedAt`；Hub 用 500ms 定时器合并变化后广播全量快照。
+- 心跳：服务端每 30 秒 ping，60 秒无 pong 判定掉线；客户端不用自己发心跳。
+- 不在线 / 未播放的用户照常出现在 `users` 里，只是没有观看信息。
+
+#### 聊天与限流常量
+
+| 常量 | 值 |
+| --- | --- |
+| 历史补发条数 | 200 |
+| 单条消息最大长度 | 500 字符（按 Unicode 码点计） |
+| 昵称最大长度 | 24 字符 |
+| 聊天限频 | 每个连接令牌桶：容量 3，每 1.5 秒补 1 个（即持续约 0.67 条/秒，允许连发 3 条） |
+| WS 单帧读取上限 | 8 KB |
+| 最大同时连接数 | 200 |
+| 单连接发送缓冲 | 64 条，慢客户端直接断开 |
+
+### 5.5 关键实现约束
+
+- `hub` 内用一个互斥锁保护在线表即可，广播时复制快照再发送，避免持锁做 IO。
+- 每个客户端独立发送 goroutine + 带缓冲 channel，禁止并发写同一个 WS 连接。
+- `chat.go` 的追加与内存缓冲在同一把锁内完成，保证内存顺序与文件顺序一致。
+- `library.go` 只做「读文件 + JSON 语法校验」，不强制校验所有业务字段（前端对缺省可选字段容错）。
+- 所有文件路径用 `filepath` 处理，URL 路径用 `path` / `url.PathUnescape` 处理，防止 `..` 逃逸。
+
+## 6. 前端设计 `aniparty-ui-vue3`
+
+### 6.1 技术栈
+
+- Vue 3 + TypeScript + Vite + pnpm。
+- Tailwind CSS v4（`@tailwindcss/vite`）+ shadcn-vue，风格 **Nova**，默认深色主题（`<html class="dark">`），zinc 色系。
+- 状态管理：Pinia。图标：`lucide-vue-next`。SHA-256：`js-sha256`（纯 JS，HTTP 非安全上下文也能用）。
+- 不引入 vue-router：用 `?playlist=<id>&item=<id>` 查询参数 + `history.replaceState` 同步当前播放。
+- **禁止引用任何外部 CDN / 在线字体 / 外链图片**，全部资源本地打包。
+
+### 6.2 构建配置
+
+- `vite.config.ts`：`build.outDir = '../aniparty-server-go/ap_public_dist'`，`emptyOutDir: true`；别名 `@ → src`。
+- 开发代理：`/api`、`/ws`（`ws: true`）、`/data`、`/file` → `http://127.0.0.1:8080`。
+- `package.json` 脚本：`dev`、`build`（`vue-tsc --noEmit && vite build`）、`type-check`。
+- `index.html` 包含访问口令配置（见 6.6）。
+
+### 6.3 页面布局（桌面端）
+
+```
+┌───────────────────────────────────────┬──────────────────────┐
+│ 顶栏：AniParty 阿ni派对   [番剧库]  当前番剧名  昵称 ✎ 连接状态│ 在线 3 人            │
+├───────────────────────────────────────┤ ● 小明 第3话 12:34 [同看] │
+│                                       │ ● 小红 第1话 05:12 [同看] │
+│           播放区 16:9（<video>）        │ ● 我   第3话 12:31      │
+│                                       ├──────────────────────┤
+│ 当前集标题                 [上一集][下一集]│ 聊天消息滚动区         │
+├───────────────────────────────────────┤ 小明 12:30                   │
+│ 左侧区域在「番剧库」与「播放页」间切换：    │ 哈哈哈哈                     │
+│  · 番剧库：播放列表卡片网格（封面、标题、   │ 小红 12:31                   │
+│    类型徽标、集数 / 曲目数）              │ 好看                         │
+│  · 播放页（视频下方）：番剧信息（封面、简介、│                              │
+│    外链按钮）+ 选集 / 曲目列表            ├──────────────────────┤
+│                                       │ [输入框……        ] [发送] │
+└───────────────────────────────────────┴──────────────────────┘
+```
+
+- 右侧聊天栏固定宽度约 380px、占满视口高度；左侧自适应并可滚动。
+- 左侧顶部视频区固定 16:9、黑底、原生 `<video controls>`；音乐 / MV 同样用 `<video>` 播放（`type` 为 `music` 时封面作 poster，画面可显示封面）。
+- 选集列表：显示「第N话 标题 / 时长」，当前项高亮，点击切集。
+- 信息区：标题、原标题、简介、`links` 渲染为外链按钮（新标签打开）。
+- 番剧库卡片：封面、标题、类型徽标（动画 / 音乐 / MV）、集数或曲目数。
+- 不做移动端适配。
+
+### 6.4 前端模块划分
+
+```
+aniparty-ui-vue3/
+├─ index.html                 # 访问口令 hash 配置
+├─ vite.config.ts / components.json / tsconfig.json / package.json
+└─ src/
+   ├─ main.ts / App.vue / style.css
+   ├─ types.ts                # 与 library.json / WS 协议对应的 TS 类型
+   ├─ lib/                    # utils(cn)、时间格式化、uuid、sha256 封装
+   ├─ stores/                 # library.ts、chat.ts、presence.ts、player.ts
+   ├─ composables/            # useSocket.ts（连接 / 重连 / 消息分发）
+   ├─ components/
+   │  ├─ ui/                  # shadcn-vue 生成组件
+   │  ├─ AppHeader.vue、LibraryGrid.vue、PlayerArea.vue、
+   │  ├─ EpisodeList.vue、PlaylistInfo.vue、ChatPanel.vue、
+   │  ├─ OnlineUsers.vue、AccessGate.vue、NicknameDialog.vue
+```
+
+### 6.5 交互行为
+
+**用户身份**
+
+- 首次打开生成 UUID v4：优先 `crypto.randomUUID()`，不可用（HTTP 非安全上下文）时用 `crypto.getRandomValues` 手写 v4 生成。
+- 存 `localStorage.ap_user_id`、`localStorage.ap_user_name`。
+- 首次访问弹出昵称对话框（默认 `游客` + 4 位随机数字，可直接确认或修改）；之后可在顶栏改昵称，发送 `rename`。
+
+**播放器**
+
+- 选播放列表 / 选曲目 → 设置 `<video src>`、poster、加载元数据后更新 URL 查询参数、上报 `presence`（切集立即上报）。
+- 播放中每 3 秒、以及 play / pause / seeked 时上报 `presence`。
+- `ended` 时自动播下一集（存在下一项时）；最后一集播完停住。
+- 记住上次播放位置为可选功能，不进第一期。
+
+**在线用户与「同看」**
+
+- `OnlineUsers` 从 `presence.users` 渲染：昵称、在看内容（用 `library` 把 `playlistId/itemId` 解析成「番剧名 · 第N话」）、进度（当前时间 + 进度条）、在线无观看时显示「在线」。
+- 每个其他用户右侧有「同看」按钮：
+  - 目标列表 / 集与本地不同 → 切换过去；若目标 `paused` 则不自动播放，否则自动播放。
+  - 元数据加载完成后 `currentTime = 目标 position`（若超出时长则夹取到有效范围）。
+  - 提示 toast「已跳转到 小明 的进度」；之后各看各的，不持续跟随。
+  - 目标已不存在于 library → 提示「该内容已下线」。
+- 自己条目高亮「我」，不显示「同看」按钮。
+
+**聊天**
+
+- 消息项：昵称（按 `userId` 哈希取一个固定的色相上色）、`HH:mm` 时间、正文（`whitespace-pre-wrap break-words`，只支持纯文本，**禁止 `v-html`**）。
+- 新消息到达时若滚动条接近底部则自动滚到底；否则显示「有新消息 ↓」按钮。
+- 输入框：自动增高的 textarea，Enter 发送、Shift+Enter 换行；按 Unicode 字符计 500 上限并显示计数；离线或空内容时禁用发送。
+- 自己的消息靠右或不同底色区分。
+
+**WebSocket 与重连**
+
+- 地址：`(location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host + '/ws'`。
+- 打开后发 `hello`；`welcome` 到达后重置聊天与在线列表为服务端快照。
+- 断开后指数退避重连（1s → 2s → 4s → 8s，上限 10s，带随机抖动），顶栏显示「已断开，正在重连…」；重连成功后重新 `hello`。
+- 发送的聊天消息不做本地乐观插入，等服务端广播回来（保证顺序与 id 一致）。
+
+**番剧库加载**
+
+- 挂载时 `fetch('/api/library')`，加载失败显示错误 + 重试按钮；顶栏提供手动刷新按钮。
+
+### 6.6 前端访问口令（可选，纯前端）
+
+`aniparty-ui-vue3/index.html` 的 `<head>` 中放一段内联脚本，构建后原样保留在 `ap_public_dist/index.html`：
+
+```html
+<!-- 共享访问口令的 SHA-256（小写十六进制）。留空 "" 表示不启用访问口令。 -->
+<script>
+  window.__AP_ACCESS_HASH__ = "";
+</script>
+```
+
+- `AccessGate.vue`：当 hash 非空且 `localStorage.ap_access_ok !== hash` 时，只渲染口令输入页（不挂载主界面、不建立 WS、不加载数据）。
+- 输入口令 → `js-sha256` 计算小写十六进制 → 与配置值比较（不区分大小写）→ 一致则写入 `localStorage.ap_access_ok = hash` 并进入应用；不一致提示错误。
+- 修改或取消：改 `ap_public_dist/index.html` 里的值即可（清空即关闭）；hash 变化后旧的 `ap_access_ok` 自动失效。
+- 注意：**直接改 VPS 上的 `ap_public_dist/index.html` 会在下次前端部署时被覆盖**。长期做法是在 i3 上修改 `aniparty-ui-vue3/index.html` 再构建，或构建发布包时用 `build-release.ps1 -AccessHash <hash>` 注入。
+- 明确取舍：这只是挡住随手访问的访客，**不是真正的安全机制**，知道接口地址的人可直接访问 `/api`、`/ws`、`/file`。不涉及后端。
+
+## 7. AI 维护流程（VPS 生产）
+
+### 7.1 VPS 环境与硬规则
+
+- 假定已有：`opencode`、`aria2c`（已配置开机自启与 JSON-RPC）、`ffmpeg`、`ffprobe`、`curl`、`bash` 及常规 coreutils。
+- **永远不执行构建、不安装依赖**：不许 `go`、`node`、`pnpm`、`pip`、`apt`、编译等；缺工具就告诉用户。
+- 只允许写：`ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`。不碰 `ap_data/`（聊天记录）、`aniparty-server`、`ap_public_dist/`、systemd 配置。
+- 需要改代码 / 改前端 → 告诉用户由 i3 侧修改、构建后重新上传。
+- 所有时间相关命令加 `TZ=Asia/Shanghai`。
+- 同一时刻只处理一集动画（顺序执行：下载完 → 转码完 → 放好 → 清理，再下一集）。
+
+### 7.2 aria2 下载
+
+- RPC 地址：`http://127.0.0.1:6800/jsonrpc`；secret 从 aria2 配置（`rpc-secret`）读取，写进 JSON-RPC 的 `token:<secret>`。
+- **关键坑**：aria2 下载 BT 完成后默认继续做种，`tellStatus` 会长期是 `active` 而不是 `complete`。添加任务时必须在 options 里显式关闭做种，并在结束后清理任务记录：
+
+```jsonc
+// method: aria2.addUri
+{
+  "jsonrpc": "2.0", "id": "ap-add", "method": "aria2.addUri",
+  "params": [
+    "token:<secret>",
+    ["magnet:?xt=urn:btih:..."],
+    {
+      "dir": "/path/to/aniparty1225/tmp/<itemId>",
+      "seed-time": "0",
+      "seed-ratio": "0.0"
+    }
+  ]
+}
+```
+
+- `scripts/aria2_wait.sh <gid> [间隔秒=10]`：循环调用 `aria2.tellStatus`（字段 `gid,status,completedLength,totalLength,files,followedBy,errorMessage`），每 10 秒打印一次进度；`followedBy` 非空时切换到后续 gid 继续等；`complete` 退出码 0，`error`/`removed` 退出码 1。
+- 结束后：`aria2.remove(gid)`（若仍 active）→ `aria2.removeDownloadResult(gid)`。
+- 优先选单集种子；遇到整季合集时用 `aria2` 的 `select-file` 只下载需要的集，避免浪费磁盘和流量。
+- 封面不用 aria2，用 `curl -L --fail -o` 下载后压缩。
+
+### 7.3 选片规则（硬字幕）
+
+- 只选**硬字幕（内嵌）**资源：标题通常含 `内嵌`、`硬字幕`、`简体内嵌`、`简日内嵌`、`简繁内嵌`、`繁体内嵌` 等字样。
+- **注意区分**：`内封` / `外挂` / `软字幕` / `RAW` / `生肉` / `无字幕` 都是软字幕或无字幕，不要选。
+- 优先级：单集种子 > 合集；1080p 优先；做种人数多、发布组稳定、体积合理的优先。
+- 如果实在找不到硬字幕资源：不要擅自下软字幕，先告诉用户情况并询问处理方式。
+
+### 7.4 转码（360p 硬字幕 mp4）
+
+`scripts/transcode_360p.sh <输入> <输出.mp4>` 的基准参数：
+
+```sh
+ffmpeg -y -i "$IN" \
+  -map 0:v:0 -map 0:a:0? -sn -dn \
+  -vf "scale=-2:360:flags=bicubic" \
+  -c:v libx264 -preset medium -crf 28 -maxrate 550k -bufsize 1100k -pix_fmt yuv420p \
+  -c:a aac -b:a 96k -ac 2 \
+  -movflags +faststart \
+  "$OUT"
+```
+
+- `-sn` 丢弃字幕流（硬字幕已经在画面里）；`-map 0:a:0?` 表示无音轨也不报错。
+- 目标：24 分钟一集约 40 ~ 90 MB；超出就调高 CRF / 降 maxrate，明显偏小且质量差就调低 CRF。
+- `-preset medium` 在 2 核 VPS 上如果太慢可改 `veryfast`（同画质文件略大，可适当降 CRF）。
+- 用 `ffprobe` 校验输出：时长与源一致（误差 < 1 秒）、分辨率高 360、编码 h264 + aac、有音轨（源有音轨时）。
+- 纯音乐 / 音频：`ffmpeg -y -i "$IN" -vn -c:a aac -b:a 128k -ac 2 -movflags +faststart "$OUT.mp4"`。
+
+### 7.5 封面
+
+```sh
+curl -L --fail -o tmp/cover_src.jpg "<图片URL>"
+ffmpeg -y -i tmp/cover_src.jpg -vf "scale=320:-2" -q:v 6 "cover-<时间戳>.jpg"
+```
+
+- 检查产物大小；> 100KB 就调高 `-q:v`（如 8）或缩小尺寸。
+- 可优先用 Bangumi 的 `images.large` / `images.common`。
+
+### 7.6 工作流一：添加动画（skill `add-anime`）
+
+1. 从用户话语中确定动画名称（或 Bangumi 链接 / ID）。
+2. **查 Bangumi**（`api.bgm.tv`，请求带 `User-Agent`）：搜索条目（type=2 动画），取 `id`、中文名 / 原名、简介、封面、放送日期、集数、放送星期等，写入 `links`（Bangumi 条目页）。具体接口字段以实际返回为准。
+3. **查 AnimeGarden**（`animes.garden`）搜索资源，按 7.3 筛出硬字幕资源，选定要下载的集与种子。
+4. 生成命名：当前时间戳、清洗后的标题；在 `ap_public_file/media/` 下确定目录名 `<时间戳>-<标题>`。
+5. 通过 aria2 JSON-RPC 添加下载到 `tmp/<itemId>/`（options 带 `seed-time=0`），运行 `scripts/aria2_wait.sh` 等待完成，清理 aria2 任务记录。
+6. 确认下载文件（单集种子可能含多个文件，挑出正片文件），用 `scripts/transcode_360p.sh` 转 360p 到 `tmp/`，`ffprobe` 校验并取时长。
+7. `curl` 下载封面 → 压缩 → 命名 `cover-<时间戳>.jpg` 放入该番剧目录。
+8. 把成片按规则重命名放入番剧目录（先放入临时名再 `mv` 到最终名，避免暴露半成品）。
+9. 原子更新 `library.json`（临时文件 + `mv`）：不存在则新建 playlist（含 `bgmId`、`status`、`airWeekday`、`totalEpisodes` 等），存在则追加 item。
+10. 删除 `tmp/<itemId>/` 原始文件与临时文件。
+11. 验证：`curl -s http://127.0.0.1:8080/api/library` 能看到新条目；对视频 URL 发 `HEAD` 请求确认 200 / 206。最后用中文向用户汇报（下了哪一集、多大、时长、放在哪）。
+
+### 7.7 工作流二：跟进番剧更新（skill `update-anime`）
+
+1. 读 `library.json`，筛选 `status == "airing"` 的 playlist。
+2. 为减少无效请求：默认只查 `airWeekday` 等于今天或昨天（或为 null）的条目；用户明确说「全部检查」时查全部 `airing`。
+3. 对每个候选：查 Bangumi 最新集数 / 是否完结；用 AnimeGarden 搜索最新硬字幕资源；与 `items[].episode` 比较。
+4. 有新集 → 按 7.6 的第 4~11 步（单集、顺序）下载转码并追加到 `library.json`。
+5. 若 Bangumi 显示已完结或集数已满 → 把 `status` 改为 `finished`。
+6. 汇总汇报：哪些番有新集并已处理、哪些没有、哪些已标记完结、失败项原因。
+
+### 7.8 脚本与 SKILL 文件
+
+- `about-opencode/scripts/aria2_wait.sh`：见 7.2，仅依赖 `bash`、`curl`、常见文本处理工具（不依赖 jq；用简单 grep/sed 解析即可，若 VPS 有 jq 可优先使用但需探测）。
+- `about-opencode/scripts/transcode_360p.sh`：见 7.4，参数 `输入 输出`，内部校验输入存在，结束后用 `ffprobe` 打印输出信息。
+- `about-opencode/.opencode/skills/add-anime/SKILL.md`、`update-anime/SKILL.md`：写清楚触发条件、步骤、上述常量与命令模板、`/path/to/aniparty1225` 的相对路径约定（以 skill 所在应用根目录为准）、出错处理。
+
+## 8. 部署
+
+### 8.1 i3 上构建发布包（唯一构建地点）
+
+`scripts/build-release.ps1`：
+
+1. 前端：`pnpm install`（按需）→ `pnpm build`，产物输出到 `aniparty-server-go/ap_public_dist`。
+2. 后端（cmd / PowerShell）：
+   ```cmd
+   set CGO_ENABLED=0
+   set GOOS=linux
+   set GOARCH=amd64
+   go build -trimpath -ldflags "-s -w" -o aniparty-server .
+   ```
+   > i3 上跑 go 命令前需在同一个命令行会话设置代理（全局 AGENTS.md）：
+   > `set http_proxy=http://192.168.2.110:10811` 和 `set https_proxy=http://192.168.2.110:10811`。
+3. 组装 `release/`（只含程序文件，**不含任何数据目录**）：
+   ```
+   release/
+   ├─ aniparty-server
+   ├─ ap_public_dist/            # 可选按 -AccessHash 注入 index.html
+   ├─ AGENTS.md                  # ← about-opencode/AGENTS.md
+   ├─ .opencode/                 # ← about-opencode/.opencode/
+   └─ scripts/                   # ← about-opencode/scripts/
+   ```
+4. 用户把 `release/` 内容上传到 VPS 的 `aniparty1225/`（如 `scp` / `rsync`，不覆盖 `ap_public_data`、`ap_public_file`、`ap_data`、`tmp`）。
+
+### 8.2 首次部署
+
+`aniparty-deploy-files/README.md` 写清步骤（或直接用「让 VPS 上的 opencode 按提示词安装」）：
+
+1. 上传 release 内容到 `aniparty1225/`，`chmod +x aniparty-server`。
+2. 创建数据目录：
+   ```
+   ap_public_data/  ap_public_file/media/  ap_data/  tmp/
+   ```
+   首次从仓库带一份初始 `ap_public_data/library.json`（空播放列表）。
+3. 复制 `server-systemd-service/aniparty.service` 到 `/etc/systemd/system/`，按实际用户名 / 路径修改后：
+   ```
+   systemctl daemon-reload
+   systemctl enable --now aniparty
+   ```
+4. 验证：`curl http://127.0.0.1:8080/api/health` 返回 `{"ok":true}`，浏览器访问 `http://<vps>:8080/`。
+
+`aniparty.service` 示例（用户按实际填写，opencode 与 aniparty 服务建议用同一个 Linux 用户，避免 AI 写数据时的权限问题）：
+
+```ini
+[Unit]
+Description=AniParty server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opencode
+Group=opencode
+WorkingDirectory=/home/opencode/aniparty1225
+Environment=AP_ADDR=:8080
+ExecStart=/home/opencode/aniparty1225/aniparty-server
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- 端口默认 8080；若要 80 / 443 可在前面放反向代理（本期不含 HTTPS 配置）。
+- 更新部署：i3 构建新 release → 上传覆盖程序文件 → `systemctl restart aniparty`（AI 可执行重启，不涉及构建）。
+
+### 8.3 让 VPS 上的 opencode 自己安装
+
+`【让vps上的opencode自己安装本项目的提示词】.md` 内容要点（以用户口吻给 VPS 上的 AI）：
+
+- 说明这是 AniParty 项目，文件已上传到 `<目录>`，要求它阅读 `AGENTS.md` 与 `.opencode/skills/`。
+- 要求：检查文件齐全与可执行权限；创建缺失的数据目录；初始化空 `library.json`（若不存在）；安装 / 启用 systemd 服务；启动后 `curl /api/health` 验证并报告访问地址。
+- 约束：不允许执行任何构建或安装依赖的命令；不改动已有数据与聊天记录；遇到缺权限 / 缺工具就告诉用户。
+
+## 9. AGENTS.md 规划
+
+### 9.1 仓库根 `AGENTS.md`（开发约定，给 i3 上的智能体）
+
+- 项目简介与三个子目录的职责；完整方案在 `docs/plan/README.md`。
+- 技术栈与版本：Vue3 + TS + Vite + pnpm + Tailwind v4 + shadcn-vue（Nova）；Go 1.26 + 标准库 + `coder/websocket`。
+- 常用命令：
+  - 前端：`pnpm install`、`pnpm dev`、`pnpm build`、`pnpm type-check`
+  - 后端：`go run .`、`go vet ./...`、`go test ./...`
+  - 发布包：`scripts/build-release.ps1`
+- Go 代理：在同一个 cmd 会话里先执行
+  ```cmd
+  set http_proxy=http://192.168.2.110:10811
+  set https_proxy=http://192.168.2.110:10811
+  ```
+  再执行 `go mod tidy` / `go build` 等；直连不稳时可另设 `go env -w GOPROXY=https://goproxy.cn,direct`。
+- 约定：
+  - 协议 / 数据结构变更必须同时改 Go、TS 类型与本方案文档。
+  - `ap_public_dist/` 是构建产物，不手改、不提交；`ap_data/chat.jsonl` 不提交。
+  - 前端不引用外部 CDN / 在线字体。
+  - VPS 永不构建、永不装依赖；构建与发布只在 i3 做。
+  - 注释与文档用中文。
+- 提交规范沿用全局 AGENTS.md（作者 koharu，中文 `type(scope): 描述`，每个可跑通节点提交一次）。
+
+### 9.2 `about-opencode/AGENTS.md`（VPS 运维约定，给 VPS 上的 opencode）
+
+- 角色：你是 AniParty 的维护者，负责添加动画、跟进更新、修改 `library.json` 等日常维护。
+- 路径说明：以本文件所在目录为应用根目录，`ap_public_data/`、`ap_public_file/media/`、`tmp/` 等相对路径。
+- 硬规则：不构建、不装依赖、不装工具；只写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`；不动 `ap_data/`、`ap_public_dist/`、二进制、systemd。
+- 数据与命名规范摘要（详见 `docs/plan` 中的约定，AGENTS.md 里要自包含关键部分：目录 / 文件命名、library.json 字段、原子写入、时区）。
+- 工具用法：aria2 JSON-RPC（地址、token 来源、`seed-time=0`、清理任务）、`scripts/aria2_wait.sh`、`scripts/transcode_360p.sh`、ffmpeg 基准参数、封面压缩。
+- 维护流程：指向 skill `add-anime` 与 `update-anime`；提醒一次只处理一集；找不到硬字幕资源先询问用户。
+- 完成后如何自检（`/api/library`、`HEAD` 视频 URL）与汇报格式。
+
+### 9.3 与 opencode 的目录对应
+
+- opencode 发现项目 skill 的位置是 `.opencode/skills/<name>/SKILL.md`。
+- 因此 `about-opencode/` 里保持 `.opencode/skills/...` 结构，部署时直接把 `AGENTS.md`、`.opencode/`、`scripts/` 放到应用根目录即可生效。
+
+## 10. 里程碑
+
+| 阶段 | 内容 | 完成标准 |
+| --- | --- | --- |
+| M0 方案与骨架 | 本方案文档、根 `AGENTS.md`、`.gitignore`、目录骨架、`git init`（`git checkout -b main`） | 文档齐全，空骨架可提交 |
+| M1 后端 MVP | 静态托管、Range、`/api/library`、`/api/health`、WS 聊天 + 历史 + 在线状态 + 进度、JSONL 持久化、限流、单测 | `go vet ./...`、`go test ./...` 通过；本地起服务可联调 |
+| M2 前端 MVP | 脚手架、番剧库、播放器、选集、信息、聊天栏、在线用户 + 同看、昵称、重连、访问口令 Gate | `pnpm type-check`、`pnpm build` 通过，产物输出到 `ap_public_dist` |
+| M3 联调 | 本地跑 Go 服务 + 两个浏览器窗口实测 | 播放 / 聊天 / 在线 / 同看 / 刷新历史 / 口令 / 重连 验收通过 |
+| M4 部署文件 | `about-opencode/`（AGENTS.md、两个 skill、脚本）、systemd unit、部署 README、安装提示词、`build-release.ps1` | release 包可在 i3 构建出来 |
+| M5 VPS 实测 | 自然人上传部署、实际添加一部动画、跟进一次更新 | 线上可访问、AI 维护流程跑通（自然人负责） |
+
+## 11. 安全边界与已知取舍
+
+- 无账户、无权限体系：任何能访问服务的人都能看、能发消息、能改昵称。靠限流、长度限制、帧大小限制、连接数上限防止误用 / 轻度滥用。
+- 前端共享口令只是「门帘」，不保护 `/api`、`/ws`、`/file`；不把它当安全机制。
+- 聊天记录公开可读、不可删改；不提供敏感信息发布能力。
+- 防路径穿越与目录列表；`ap_data/`、`tmp/` 等永不对外托管。
+- 无外部 CDN，页面离线资源自包含。
+- 已知不做的功能：移动端适配、消息回复 / 编辑 / 删除、头像、历史翻页、强制同步播放、HTTPS 配置。
+
+## 12. 后续可选项（不进第一期）
+
+- 聊天「加载更早」分页；消息按日切文件。
+- 持续「跟随某用户」的同步播放模式。
+- 播放进度本地记忆 / 断点续播。
+- 反向代理 + HTTPS（Caddy / Nginx）与域名。
+- 番剧库搜索 / 标签筛选。
+- 访问口令升级为后端校验或真正的鉴权。
