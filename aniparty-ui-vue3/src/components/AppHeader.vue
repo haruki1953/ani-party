@@ -14,6 +14,7 @@ const { connected, status } = useSocket()
 
 const statusText = computed(() => {
   if (connected.value) return '已连接'
+  if (status.value === 'replaced') return '已在其他标签页打开'
   if (status.value === 'reconnecting') return '重连中…'
   if (status.value === 'connecting') return '连接中…'
   return '未连接'
@@ -27,7 +28,8 @@ const dotClass = computed(() => {
 
 const badgeClass = computed(() => {
   if (connected.value) return 'border-emerald-400/25 text-emerald-300'
-  return 'border-amber-400/25 text-amber-300'
+  if (status.value === 'reconnecting' || status.value === 'connecting') return 'border-amber-400/25 text-amber-300'
+  return 'border-border text-muted-foreground'
 })
 </script>
 

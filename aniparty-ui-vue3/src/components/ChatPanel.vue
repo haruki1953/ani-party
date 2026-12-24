@@ -119,7 +119,13 @@ function onKeydown(e: KeyboardEvent) {
 
     <footer class="shrink-0 border-t border-border p-3">
       <div v-if="!connected" class="mb-2 text-xs text-amber-400">
-        {{ status === 'reconnecting' ? '连接已断开，正在重连…' : '正在连接聊天服务器…' }}
+        {{
+          status === 'replaced'
+            ? '你已在其他标签页打开了 AniParty，本页只能查看，不能发言或同步进度'
+            : status === 'reconnecting'
+              ? '连接已断开，正在重连…'
+              : '正在连接聊天服务器…'
+        }}
       </div>
       <div class="flex items-end gap-2">
         <Textarea

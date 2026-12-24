@@ -4,7 +4,7 @@ import { useChatStore, usePresenceStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import type { ClientMessage, ServerMessage } from '@/types'
 
-export type SocketStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed'
+export type SocketStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'replaced'
 
 // 模块级单例状态：整个应用只有一个 WebSocket 连接
 const status = ref<SocketStatus>('idle')
@@ -95,10 +95,15 @@ export function useSocket() {
     ws.onmessage = (event) => {
       if (socket === ws) handleMessage(event)
     }
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (socket !== ws) return
       socket = null
       connected.value = false
+      // 4001 = 同一 userId 在别的标签页连上了，本页不再重连（否则两个标签页会互相顶号）
+      if (ev.code === 4001) {
+        status.value = 'replaced'
+        return
+      }
       scheduleReconnect()
     }
     ws.onerror = () => {

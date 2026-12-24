@@ -40,8 +40,8 @@ ani-party/
 ```cmd
 pnpm install
 pnpm dev          :: 开发服务器（代理到 127.0.0.1:8080）
-pnpm build        :: vue-tsc --noEmit && vite build，输出到 ../aniparty-server-go/ap_public_dist
-pnpm type-check
+pnpm build        :: vue-tsc -b && vite build，输出到 ../aniparty-server-go/ap_public_dist
+pnpm type-check   :: vue-tsc -b
 ```
 
 ### 后端（在 `aniparty-server-go/` 下）

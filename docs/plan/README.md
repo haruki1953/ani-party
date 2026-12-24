@@ -1,6 +1,6 @@
 # AniParty 阿ni派对 — 完整方案
 
-> 状态：方案定稿（2026-12-25），待进入实现
+> 状态：方案定稿（2026-12-25）；M0–M4 已实现（后端、前端、部署文件、构建脚本），M5 待 VPS 实测
 > 仓库：https://github.com/haruki1953/ani-party
 > 开发机：i3（Windows，智能体开发 / 构建）；生产：2 核 2.5G 40G 硬盘 VPS（运行 opencode 维护）
 
@@ -416,7 +416,7 @@ aniparty-server-go/
 
 - `vite.config.ts`：`build.outDir = '../aniparty-server-go/ap_public_dist'`，`emptyOutDir: true`；别名 `@ → src`。
 - 开发代理：`/api`、`/ws`（`ws: true`）、`/data`、`/file` → `http://127.0.0.1:8080`。
-- `package.json` 脚本：`dev`、`build`（`vue-tsc --noEmit && vite build`）、`type-check`。
+- `package.json` 脚本：`dev`、`build`（`vue-tsc -b && vite build`）、`type-check`（`vue-tsc -b`）。
 - `index.html` 包含访问口令配置（见 6.6）。
 
 ### 6.3 页面布局（桌面端）
@@ -502,6 +502,7 @@ aniparty-ui-vue3/
 - 地址：`(location.protocol === 'https:' ? 'wss' : 'ws') + '://' + location.host + '/ws'`。
 - 打开后发 `hello`；`welcome` 到达后重置聊天与在线列表为服务端快照。
 - 断开后指数退避重连（1s → 2s → 4s → 8s，上限 10s，带随机抖动），顶栏显示「已断开，正在重连…」；重连成功后重新 `hello`。
+- 同一 `userId` 在另一个标签页连接会把旧连接顶掉（服务端 close code `4001`）；旧标签页收到 `4001` 后**不重连**，顶栏显示「已在其他标签页打开」，只读不可发言，避免两个标签页互相顶号。
 - 发送的聊天消息不做本地乐观插入，等服务端广播回来（保证顺序与 id 一致）。
 
 **番剧库加载**
