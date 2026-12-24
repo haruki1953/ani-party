@@ -1,0 +1,8 @@
+# 统一使用 LF 换行，避免 Windows 上编辑后 .sh 变成 CRLF 在 VPS 上无法执行
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.mp4 binary

@@ -1,0 +1,107 @@
+# AniParty 部署说明
+
+核心原则：**i3 负责构建，VPS 只负责运行**。VPS 上永远不安装 Go / Node / pnpm，也不执行构建；只上传在 i3 上构建好的产物。
+
+```
+aniparty-deploy-files/
+├─ README.md                              # 本文件
+├─ about-opencode/                        # 给 VPS 上的 opencode（AI）用的文件
+│  ├─ AGENTS.md                           #   VPS 侧运维约定
+│  ├─ .opencode/skills/                   #   add-anime、update-anime 技能
+│  └─ scripts/                            #   aria2_wait.sh、transcode_360p.sh
+├─ server-systemd-service/
+│  └─ aniparty.service                    # systemd 服务模板
+└─ 【让vps上的opencode自己安装本项目的提示词】.md
+```
+
+## 一、在 i3 上构建发布包
+
+在仓库根目录执行（PowerShell）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
+# 需要启用前端访问口令时（64 位十六进制 SHA-256）：
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -AccessHash <sha256>
+```
+
+脚本会：
+
+1. 在 `aniparty-ui-vue3/` 执行 `pnpm build`，产物输出到 `aniparty-server-go/ap_public_dist/`。
+2. 在 `aniparty-server-go/` 交叉编译 `GOOS=linux GOARCH=amd64 CGO_ENABLED=0` 的 `aniparty-server`（跑 go 前需要先在同一个命令行会话设置 `http_proxy` / `https_proxy`，见根目录 `AGENTS.md`）。
+3. 组装 `release/` 目录（**只含程序文件，不含任何数据目录**）：
+
+```
+release/
+├─ aniparty-server
+├─ ap_public_dist/
+├─ AGENTS.md          # ← about-opencode/AGENTS.md
+├─ .opencode/         # ← about-opencode/.opencode/
+└─ scripts/           # ← about-opencode/scripts/
+```
+
+## 二、首次部署
+
+假设 VPS 上的应用目录是 `/home/opencode/aniparty1225`（按实际用户与路径替换）。
+
+1. 把 `release/` 里的内容上传到应用目录（注意 `.opencode` 是隐藏目录，要单独传）：
+
+```bash
+# 在 i3 上执行（示例）
+scp release/aniparty-server release/AGENTS.md user@vps:~/aniparty1225/
+scp -r release/ap_public_dist release/.opencode release/scripts user@vps:~/aniparty1225/
+```
+
+2. 在 VPS 上准备目录与权限，并放入初始 `library.json`（可从仓库的 `aniparty-server-go/ap_public_data/library.json` 上传）：
+
+```bash
+cd ~/aniparty1225
+chmod +x aniparty-server scripts/*.sh
+mkdir -p ap_public_data ap_public_file/media ap_data tmp
+# 若 ap_public_data/library.json 不存在，创建初始内容：
+# {"version":1,"updatedAt":"2026-12-25T00:00:00+08:00","playlists":[]}
+```
+
+3. 安装 systemd 服务：把 `server-systemd-service/aniparty.service` 复制为 `/etc/systemd/system/aniparty.service`，把里面的 `User`、`Group`、`WorkingDirectory`、`ExecStart` 改成实际的用户与目录（建议和运行 opencode 的用户保持一致，这样 AI 写入数据目录不会有权限问题）：
+
+```bash
+sudo cp server-systemd-service/aniparty.service /etc/systemd/system/aniparty.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now aniparty
+sudo systemctl status aniparty
+```
+
+4. 验证：
+
+```bash
+curl http://127.0.0.1:8080/api/health      # 应返回 {"ok":true}
+```
+
+浏览器访问 `http://<VPS 公网 IP>:8080/`。若打不开，检查 VPS 防火墙 / 云服务商安全组是否放行 8080 端口。
+
+> 也可以把 `【让vps上的opencode自己安装本项目的提示词】.md` 里的话粘贴给 VPS 上的 opencode，让它按提示完成安装与自检。
+
+## 三、更新部署
+
+1. 在 i3 上修改代码后重新执行 `scripts\build-release.ps1`（需要的话带 `-AccessHash`）。
+2. 上传覆盖程序文件到应用目录（只覆盖 `aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`；`release/` 里本来就没有数据目录，不会碰到 `ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`）。
+3. 重启服务：
+
+```bash
+sudo systemctl restart aniparty
+curl http://127.0.0.1:8080/api/health
+```
+
+> VPS 上的 opencode 可以按用户要求执行 `systemctl restart aniparty`，但**不要**让它执行任何构建或安装命令。
+
+## 四、前端访问口令（可选）
+
+- 在 `aniparty-ui-vue3/index.html` 里设置 `window.__AP_ACCESS_HASH__` 为口令的 SHA-256（小写十六进制），构建时写入产物；或在构建发布包时用 `-AccessHash <hash>` 注入到 `release/ap_public_dist/index.html`。
+- 留空 `""` 即关闭。
+- 直接修改 VPS 上 `ap_public_dist/index.html` 也能临时生效，但**下次部署前端时会被覆盖**。改完 `library.json` 里的数据不会影响它。
+- 再次强调：这是纯前端门帘，不是安全机制，后端接口仍然公开可访问。
+
+## 五、说明
+
+- 默认端口 `:8080`，可用 systemd 的 `Environment=AP_ADDR=:8080` 或 `-addr` 修改；要 80 / 443 或 HTTPS 请在前面加反向代理（本期未包含）。
+- `scripts/*.sh` 使用 LF 换行；如在 Windows 上手动编辑过，请确认没有变成 CRLF（`sed -i 's/\r$//' scripts/*.sh`）。
+- VPS 上运行 opencode 的用户需要能写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`，并能执行 `scripts/*.sh`、读取 aria2 配置里的 `rpc-secret`、使用 `ffmpeg` / `ffprobe` / `curl`。

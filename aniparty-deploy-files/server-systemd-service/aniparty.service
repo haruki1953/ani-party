@@ -1,0 +1,19 @@
+[Unit]
+Description=AniParty server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 按 VPS 实际情况修改 User / Group / WorkingDirectory / ExecStart
+User=opencode
+Group=opencode
+WorkingDirectory=/home/opencode/aniparty1225
+Environment=AP_ADDR=:8080
+ExecStart=/home/opencode/aniparty1225/aniparty-server
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
