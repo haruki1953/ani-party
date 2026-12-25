@@ -1,4 +1,6 @@
-# 让 VPS 上的 opencode 自己安装本项目的提示词
+# 让 VPS 上的 opencode 自己安装本项目的提示词（人工上传方式）
+
+> 这是「人工把构建好的 release 上传到 VPS 之后」使用的提示词。如果希望 VPS 上的 AI 直接从 GitHub Release 下载并自动安装 / 更新（推荐），请使用根 `README.md` 的「在 VPS 上用 AI 部署」入口和 `docs/deploy-with-ai.md`。
 
 把下面分隔线之间的内容复制给 VPS 上的 opencode（先把 `<应用目录>` 换成你实际上传文件的目录，例如 `/home/opencode/aniparty1225`）。
 

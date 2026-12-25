@@ -24,8 +24,11 @@
 ```
 ani-party/
 ├─ AGENTS.md                      # 项目开发约定（i3 上的智能体读这里）
-├─ docs/plan/README.md            # 完整方案
-├─ scripts/build-release.ps1      # i3 上一键构建 linux 发布包
+├─ .github/workflows/release.yml  # GitHub Actions：tag 构建 + Draft Release
+├─ docs/
+│  ├─ plan/README.md              # 完整方案
+│  └─ deploy-with-ai.md           # 给 VPS 上 AI 的部署 / 更新手册
+├─ scripts/build-release.ps1      # i3 本地构建 linux 发布包（离线备选）
 ├─ aniparty-ui-vue3/              # 前端：Vue3 + TS + Vite + pnpm + Tailwind v4 + shadcn-vue(Nova)
 ├─ aniparty-server-go/            # 后端：Go 单二进制（标准库 + coder/websocket）
 │  ├─ ap_public_dist/             # 前端构建产物（pnpm build 输出到这里）
@@ -61,8 +64,25 @@ go test ./...
 
 `aniparty-ui-vue3/index.html` 里有两个内联配置：`window.__AP_ACCESS_HASH__`（口令的 SHA-256，小写十六进制；留空表示不启用，填了之后访问页面需先输入口令）和 `window.__AP_ACCESS_NOTE__`（口令页底部显示的一句话，纯文本可换行；留空不显示；一般写管理员联系方式）。注意口令只是前端门帘，不是安全机制。构建发布包时可用 `-AccessHash <hash>` 与 `-AccessNote "<提示语>"` 注入。
 
-## 生产部署（i3 构建 → VPS 只运行）
+## 在 VPS 上用 AI 部署（推荐）
 
-VPS 上**永不构建、永不装依赖**。在 i3 上执行 `scripts\build-release.ps1` 生成 `release/`，上传到 VPS 的应用目录（如 `aniparty1225/`），按 `aniparty-deploy-files/README.md` 首次部署或更新。
+VPS 上**永不构建、不装 Go / Node 等开发环境**，只从 GitHub Releases 下载预构建包。把下面这句话发给 VPS 上的 opencode（或其他 AI 助手）：
 
-`aniparty-server-go/ap_public_data/library.json` 可能带有本地预览用的未提交修改（如从桌面加入的原档视频），属于本地数据，**不要随代码提交**；首次部署 VPS 用空库模板即可。
+> 部署这个项目：https://github.com/haruki1953/ani-party 。请先阅读仓库里的 `docs/deploy-with-ai.md`，按里面的步骤在 VPS 上部署（VPS 上不要构建源码）。
+
+AI 会按 [`docs/deploy-with-ai.md`](docs/deploy-with-ai.md) 做这些事：
+
+- 下载最新正式版 `aniparty-linux-amd64.tar.gz`，用 `SHA256SUMS` 校验后解压到应用目录（默认 `/opt/aniparty`）。
+- 创建数据目录（仅在不存在时创建空 `ap_public_data/library.json`），安装并启用 systemd 服务 `aniparty`，后端只监听 `127.0.0.1:61225`。
+- 按需安装并配置 `ffmpeg` / `aria2` JSON-RPC（后续让 AI 添加番剧 / 跟进更新时需要）。
+- 完成自检并汇报；做不了或需要 root 的项会给出命令清单。
+
+**不负责** nginx / 域名 / HTTPS：请自己把域名反代到 `http://127.0.0.1:61225`（`/ws` 需要 WebSocket Upgrade 头，`/file/` 建议关闭代理缓冲）。已经部署过的机器，对 AI 说「更新部署这个项目」即可按同一份手册升级程序文件，不会碰数据目录。
+
+## 手动部署（离线 / 备选）
+
+在 i3 上执行 `scripts\build-release.ps1` 生成 `release/`，上传到 VPS 的应用目录（如 `aniparty1225/`），按 `aniparty-deploy-files/README.md` 首次部署或更新。`aniparty-server-go/ap_public_data/library.json` 可能带有本地预览用的未提交修改（如从桌面加入的原档视频），属于本地数据，**不要随代码提交**；首次部署 VPS 用空库模板即可。
+
+## 发版（维护者）
+
+推送 `v*` tag 后，GitHub Actions（`.github/workflows/release.yml`）会自动检查、构建 `linux/amd64` 发布包 `aniparty-linux-amd64.tar.gz`（附 `SHA256SUMS`），并创建一个 **Draft Release**；在 GitHub Releases 页面检查无误后点 **Publish release**，`releases/latest` 才会更新到该版本。`workflow_dispatch` 可用于试跑（只出 artifact，不建 Release）。

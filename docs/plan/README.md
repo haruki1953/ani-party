@@ -1,6 +1,6 @@
 # AniParty — 完整方案
 
-> 状态：方案定稿（2026-12-25）；M0–M4 已实现（后端、前端、部署文件、构建脚本），已推送到 GitHub，并在 i3 本地用真实 1080P 视频完成预览验收；M5 待 VPS 实测；GitHub Actions / Release 尚未配置（规划见 8.4）
+> 状态：方案定稿（2026-12-25）；M0–M4 已实现（后端、前端、部署文件、构建脚本），已推送到 GitHub，并在 i3 本地用真实 1080P 视频完成预览验收；M5 待 VPS 实测；GitHub Actions 发布（Draft Release）与 AI 部署手册见 8.4 / 8.5（2026-12-25 已配置）
 > 仓库：https://github.com/haruki1953/ani-party
 > 开发机：i3（Windows，智能体开发 / 构建）；生产：2 核 2.5G 40G 硬盘 VPS（运行 opencode 维护）
 
@@ -19,7 +19,7 @@ AniParty 是一个自托管的「一起看」网页应用：主要用于一起�
 | --- | --- |
 | 字幕 | 番剧尽量只下载硬字幕（内嵌）资源；转码时丢掉字幕流（硬字幕已烧在画面里） |
 | 前端布局 | 左侧番剧库 / 播放器 / 选集 / 信息（顶栏只在左侧上方），右侧上下贯通的聊天栏（含在线用户） |
-| 生产构建 | VPS 上**永不构建、永不装依赖**；后端二进制与前端 dist 都在 i3 上构建后上传 |
+| 生产构建 | VPS 上**永不构建**（不装 Go / Node 等开发环境）；后端二进制与前端 dist 由 i3 本地或 GitHub Actions 构建成 Release 发布包；VPS 部署阶段可安装 ffmpeg / aria2 等运行工具 |
 | 聊天历史 | 内存保留最近 200 条，新连接补发；不做「加载更早」 |
 | 访问控制 | 完全公开；前端 `index.html` 里放一个可选 SHA-256 共享口令，仅前端实现 |
 | 第一期 | 最小可用版：番剧库 + 播放 + 聊天 + 在线进度 + 点击跳转 |
@@ -65,11 +65,14 @@ AniParty 是一个自托管的「一起看」网页应用：主要用于一起�
 ani-party/
 ├─ AGENTS.md                       # 开发约定（i3 开发用）
 ├─ .gitignore
+├─ .github/
+│  └─ workflows/release.yml        # GitHub Actions：tag 自动检查 / 构建 / 创建 Draft Release
 ├─ scripts/
-│  └─ build-release.ps1            # i3 上一键构建发布包
+│  └─ build-release.ps1            # i3 本地一键构建发布包（离线备选）
 ├─ docs/
-│  └─ plan/
-│     └─ README.md                 # 本方案
+│  ├─ plan/
+│  │  └─ README.md                 # 本方案
+│  └─ deploy-with-ai.md            # 给 VPS 上 AI 的部署 / 更新执行手册
 ├─ aniparty-ui-vue3/               # 前端
 ├─ aniparty-server-go/             # 后端
 │  ├─ main.go
@@ -564,7 +567,7 @@ aniparty-ui-vue3/
 - `AccessGate.vue`：当 hash 非空且 `localStorage.ap_access_ok !== hash` 时，只渲染口令输入页（不挂载主界面、不建立 WS、不加载数据）；卡片底部在 `__AP_ACCESS_NOTE__` 非空时显示这句话（纯文本插值，不解析 HTML，支持换行）。
 - 输入口令 → `js-sha256` 计算小写十六进制 → 与配置值比较（不区分大小写）→ 一致则写入 `localStorage.ap_access_ok = hash` 并进入应用；不一致提示错误。
 - 修改或取消：改 `ap_public_dist/index.html` 里的值即可（清空即关闭）；hash 变化后旧的 `ap_access_ok` 自动失效。
-- 注意：**直接改 VPS 上的 `ap_public_dist/index.html` 会在下次前端部署时被覆盖**。长期做法是在 i3 上修改 `aniparty-ui-vue3/index.html` 再构建，或构建发布包时用 `build-release.ps1 -AccessHash <hash>` 注入口令、用 `-AccessNote "<纯文本提示语>"` 注入底部提示语（脚本用 JSON 转义成合法 JS 字符串，可含引号 / 换行）。
+- 注意：**直接改 VPS 上的 `ap_public_dist/index.html` 会在下次前端部署时被覆盖**。长期做法是在 i3 上修改 `aniparty-ui-vue3/index.html` 并提交（GitHub Actions 构建会使用提交的值），或构建发布包时用 `build-release.ps1 -AccessHash <hash>` 注入口令、用 `-AccessNote "<纯文本提示语>"` 注入底部提示语（脚本用 JSON 转义成合法 JS 字符串，可含引号 / 换行）。
 - 明确取舍：这只是挡住随手访问的访客，**不是真正的安全机制**，知道接口地址的人可直接访问 `/api`、`/ws`、`/file`。不涉及后端。
 
 ## 7. AI 维护流程（VPS 生产）
@@ -672,9 +675,9 @@ ffmpeg -y -i tmp/cover_src.jpg -vf "scale=320:-2" -q:v 6 "cover-<时间戳>.jpg"
 
 ## 8. 部署
 
-### 8.1 i3 上构建发布包（唯一构建地点）
+### 8.1 本地构建发布包（离线备选）
 
-`scripts/build-release.ps1`：
+`scripts/build-release.ps1`（推荐方式见 8.4 的 GitHub Actions）：
 
 1. 前端：`pnpm install`（按需）→ `pnpm build`，产物输出到 `aniparty-server-go/ap_public_dist`。
 2. 后端（cmd / PowerShell）：
@@ -690,31 +693,31 @@ ffmpeg -y -i tmp/cover_src.jpg -vf "scale=320:-2" -q:v 6 "cover-<时间戳>.jpg"
    ```
    release/
    ├─ aniparty-server
-   ├─ ap_public_dist/            # 可选按 -AccessHash 注入 index.html
+   ├─ ap_public_dist/            # 可选按 -AccessHash / -AccessNote 注入 index.html
    ├─ AGENTS.md                  # ← about-opencode/AGENTS.md
    ├─ .opencode/                 # ← about-opencode/.opencode/
    └─ scripts/                   # ← about-opencode/scripts/
    ```
 4. 用户把 `release/` 内容上传到 VPS 的 `aniparty1225/`（如 `scp` / `rsync`，不覆盖 `ap_public_data`、`ap_public_file`、`ap_data`、`tmp`）。
 
-### 8.2 首次部署
+### 8.2 首次部署（人工上传 / 离线方式）
 
-`aniparty-deploy-files/README.md` 写清步骤（或直接用「让 VPS 上的 opencode 按提示词安装」）：
+> 推荐用 8.5 的 AI 自动部署；本节保留人工上传方式。`aniparty-deploy-files/README.md` 写清步骤（或直接用「让 VPS 上的 opencode 按提示词安装」）：
 
 1. 上传 release 内容到 `aniparty1225/`，`chmod +x aniparty-server`。
 2. 创建数据目录：
    ```
    ap_public_data/  ap_public_file/media/  ap_data/  tmp/
    ```
-   首次从仓库带一份初始 `ap_public_data/library.json`（空播放列表）。
+   首次创建空播放列表的 `ap_public_data/library.json`（不要直接复制仓库里可能带本地预览数据的 `library.json`）。
 3. 复制 `server-systemd-service/aniparty.service` 到 `/etc/systemd/system/`，按实际用户名 / 路径修改后：
    ```
    systemctl daemon-reload
    systemctl enable --now aniparty
    ```
-4. 验证：`curl http://127.0.0.1:61225/api/health` 返回 `{"ok":true}`，浏览器访问 `http://<vps>:61225/`。
+4. 验证：`curl http://127.0.0.1:61225/api/health` 返回 `{"ok":true}`；对外通过 nginx / Caddy 等反代到 `127.0.0.1:61225`。
 
-`aniparty.service` 示例（用户按实际填写，opencode 与 aniparty 服务建议用同一个 Linux 用户，避免 AI 写数据时的权限问题）：
+`aniparty.service` 示例（用户按实际填写，opencode 与 aniparty 服务建议用同一个 Linux 用户，避免 AI 写数据时的权限问题；下面的示例只监听本机，用反代对外）：
 
 ```ini
 [Unit]
@@ -724,11 +727,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=opencode
-Group=opencode
-WorkingDirectory=/home/opencode/aniparty1225
-Environment=AP_ADDR=:61225
-ExecStart=/home/opencode/aniparty1225/aniparty-server
+User=root
+Group=root
+WorkingDirectory=/opt/aniparty
+Environment=AP_ADDR=127.0.0.1:61225
+ExecStart=/opt/aniparty/aniparty-server
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
@@ -737,10 +740,10 @@ NoNewPrivileges=true
 WantedBy=multi-user.target
 ```
 
-- 端口默认 61225；若要 80 / 443 可在前面放反向代理（本期不含 HTTPS 配置）。
-- 更新部署：i3 构建新 release → 上传覆盖程序文件 → `systemctl restart aniparty`（AI 可执行重启，不涉及构建）。
+- 端口默认 61225；对外建议套 nginx / Caddy 反代（`/ws` 需要 WebSocket Upgrade 头，`/file/` 建议关闭代理缓冲并保留 Range）。若要让后端直接公网监听，把 `AP_ADDR` 改为 `:61225` 并在防火墙 / 云安全组放行（不推荐）。
+- 更新部署：用新发布包覆盖程序文件（`aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`）→ `systemctl restart aniparty`（AI 可执行重启，不涉及构建）。
 
-### 8.3 让 VPS 上的 opencode 自己安装
+### 8.3 让 VPS 上的 opencode 自己安装（人工上传本地包方式）
 
 `【让vps上的opencode自己安装本项目的提示词】.md` 内容要点（以用户口吻给 VPS 上的 AI）：
 
@@ -748,16 +751,33 @@ WantedBy=multi-user.target
 - 要求：检查文件齐全与可执行权限；创建缺失的数据目录；初始化空 `library.json`（若不存在）；安装 / 启用 systemd 服务；启动后 `curl /api/health` 验证并报告访问地址。
 - 约束：不允许执行任何构建或安装依赖的命令；不改动已有数据与聊天记录；遇到缺权限 / 缺工具就告诉用户。
 
-### 8.4 GitHub 与 CI/CD（规划）
+### 8.4 GitHub 与 CI/CD（已配置）
 
 - 源码托管在 GitHub 公开仓库 `haruki1953/ani-party`，i3 上的智能体经授权把 `main` 推送到 `origin`；VPS 不参与 git 操作。
-- 现阶段发布方式不变：i3 本地 `scripts/build-release.ps1` 构建 `release/`，再由用户上传到 VPS。
-- 规划用 GitHub Actions 做自动化发布（尚未配置）：
-  - 触发：推送 `v*` 形式的 tag（或手动 `workflow_dispatch`）。
-  - 检查：`go vet ./...`、`go test ./...`、`pnpm type-check`、`pnpm build`。
-  - 构建：在 Ubuntu runner 上交叉编译 Linux amd64 的 `aniparty-server`、构建前端，并按 8.1 的目录组装发布压缩包（**不得包含任何数据目录**）。
-  - 发布：用 `GITHUB_TOKEN` 创建 GitHub Release，上传压缩包作为附件；`-AccessHash` 等敏感参数走 Actions secrets，绝不写进仓库。
-- 约束：workflow 文件放在 `.github/workflows/`；改动 workflow 需要 PAT 具备 `workflow` scope；GitHub Release 只是发布产物渠道，VPS 更新仍按 8.2 手动上传 / 重启，后续再考虑自动部署。
+- Workflow：`.github/workflows/release.yml`。改动 `.github/workflows/` 的推送需要 PAT 具备 `workflow` scope。
+- 触发与行为：
+  - `push` tag `v*`（如 `v0.1.0`；带连字符的如 `v0.2.0-beta.1` 自动标 prerelease）→ 检查、构建、打包，并用 `GITHUB_TOKEN` + `gh release create --draft --generate-notes` 创建 **Draft Release**（附件 `aniparty-linux-amd64.tar.gz`、`SHA256SUMS`，标题 `AniParty <tag>`）；草稿只有仓库协作者可见，由自然人在 GitHub 网页检查后手动 **Publish**。同一 tag 重跑时若已有 Draft 则更新附件；已发布则报错不覆盖。
+  - `workflow_dispatch` → 只检查、构建、上传 Actions artifact（`VERSION` 为 `dev-<sha>`，artifact 名 `release-package`，保留 14 天），不创建 Release，供正式打 tag 前试跑。
+- 检查与构建（`ubuntu-latest`；Node 22 + pnpm 10.8.1；Go 版本从 `aniparty-server-go/go.mod` 读取）：
+  - 前端：`pnpm install --frozen-lockfile`、`pnpm type-check`、`pnpm build`（输出到 `aniparty-server-go/ap_public_dist`）。
+  - 后端：`go vet ./...`、`go test ./...`、`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w"`。
+  - 组装发布目录：`aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`（= tag 或 `dev-<sha>`）；按 `scripts=755`、属主 `0:0` 打成 `aniparty-linux-amd64.tar.gz`，生成 `SHA256SUMS`；**不含任何数据目录**（workflow 步骤内校验目录名与 `chat.jsonl`）。
+  - 附件用固定文件名，方便 `https://github.com/haruki1953/ani-party/releases/latest/download/aniparty-linux-amd64.tar.gz` 直链（`latest` 只指向已 Publish 的正式 Release）。
+- 访问口令：workflow 不引用 secrets、不注入 `__AP_ACCESS_HASH__` / `__AP_ACCESS_NOTE__`，直接使用仓库 `aniparty-ui-vue3/index.html` 中已提交的值（当前为空）；要启用口令就在打 tag 前改好并提交。
+- 本地 `scripts/build-release.ps1` 保留为离线兜底；发布包只含程序文件，不自动部署 VPS。
+
+### 8.5 用 VPS 上的 AI 部署（推荐）
+
+- 公开入口：根 `README.md` 的「在 VPS 上用 AI 部署」小节。用户对 VPS 上的 opencode 说「部署这个项目：https://github.com/haruki1953/ani-party」（更新时说「更新部署」），AI 读取仓库里的 `docs/deploy-with-ai.md` 按其执行。
+- `docs/deploy-with-ai.md` 要点：
+  - 只从 GitHub Release 下载预构建包，用 `SHA256SUMS` 校验后解压；VPS 上禁止任何源码构建，也不装 Go / Node 等开发环境。
+  - 默认应用目录 `/opt/aniparty`、运行用户 = 当前用户（VPS 上 opencode 是 root 就用 root）、systemd 服务 `aniparty`、`Environment=AP_ADDR=127.0.0.1:61225`（只监听本机）。
+  - 创建缺失的数据目录；仅 `library.json` 不存在时创建空库；绝不覆盖已有 `library.json`、`ap_public_file/`、`ap_data/`、`tmp/`。
+  - 不配置 nginx / 域名 / HTTPS / 云安全组，由自然人自行反代到 `127.0.0.1:61225`（文档提示 `/ws` 需要 WebSocket Upgrade 头、`/file/` 建议关闭缓冲并保留 Range）。
+  - 按需检查并安装配置 `ffmpeg` / `ffprobe` / `aria2`：用系统包管理器安装；aria2 在 `~/.aria2/aria2.conf` 配 `enable-rpc=true`、`rpc-listen-all=false`、`rpc-listen-port=6800`、`rpc-secret`（600 权限）并常驻 systemd（与 skills / `aria2_wait.sh` 读取的路径与端口一致）；不打印 `rpc-secret`。
+  - 需要 root / sudo 而没有权限、安装失败、GitHub 不通时：输出命令清单或让用户手动下载，不假装修好。
+  - 更新部署：下载校验后 `tar --no-same-owner -xzf ... -C "$APP_DIR"` 覆盖程序文件（不含数据目录），`systemctl restart aniparty` 并健康检查；用 `VERSION` 对比版本。
+- 与 8.3 的关系：8.3 的提示词对应「人工把本地构建的 release 上传到 VPS」的离线方式；8.5 是公开部署 / 更新的推荐方式，两者共存。
 
 ## 9. AGENTS.md 规划
 
@@ -768,7 +788,7 @@ WantedBy=multi-user.target
 - 常用命令：
   - 前端：`pnpm install`、`pnpm dev`、`pnpm build`、`pnpm type-check`
   - 后端：`go run .`、`go vet ./...`、`go test ./...`
-  - 发布包：`scripts/build-release.ps1`
+  - 发布：`.github/workflows/release.yml` 在 tag `v*` 上构建 `aniparty-linux-amd64.tar.gz` + `SHA256SUMS` 并创建 Draft Release；`scripts/build-release.ps1` 为离线备选。
 - Go 代理：在同一个 cmd 会话里先执行
   ```cmd
   set http_proxy=http://192.168.2.110:10811
@@ -779,7 +799,7 @@ WantedBy=multi-user.target
   - 协议 / 数据结构变更必须同时改 Go、TS 类型与本方案文档。
   - `ap_public_dist/` 是构建产物，不手改、不提交；`ap_data/chat.jsonl` 不提交。
   - 前端不引用外部 CDN / 在线字体。
-  - VPS 永不构建、永不装依赖；构建与发布只在 i3 做。
+  - 构建只在 i3 或 GitHub Actions 进行，VPS 永不构建；VPS 日常维护不装依赖，首次部署 / 更新按 `docs/deploy-with-ai.md` 允许安装 ffmpeg / aria2 等运行工具。
   - 注释与文档用中文。
 - 提交规范沿用全局 AGENTS.md（作者 koharu，中文 `type(scope): 描述`，每个可跑通节点提交一次）。
 

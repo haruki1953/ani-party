@@ -16,10 +16,13 @@
 ```
 ani-party/
 ├─ AGENTS.md                      # 本文件（i3 开发用）
-├─ README.md                      # 项目简介与本地开发说明
+├─ README.md                      # 项目简介、AI 部署入口与本地开发说明
 ├─ .gitattributes                 # 统一 LF 换行
-├─ docs/plan/README.md            # 完整方案（数据规范、协议、部署、AI 维护流程）
-├─ scripts/build-release.ps1      # i3 上一键构建发布包（产物 release/，git 忽略）
+├─ .github/workflows/release.yml  # GitHub Actions：tag 自动检查 / 构建 / 创建 Draft Release
+├─ docs/
+│  ├─ plan/README.md              # 完整方案（数据规范、协议、部署、AI 维护流程）
+│  └─ deploy-with-ai.md           # 给 VPS 上 AI 的部署 / 更新执行手册
+├─ scripts/build-release.ps1      # i3 本地构建发布包（离线备选，产物 release/，git 忽略）
 ├─ aniparty-ui-vue3/              # 前端：Vue3 + TS + Vite + pnpm + Tailwind v4 + shadcn-vue(Nova)
 ├─ aniparty-server-go/            # 后端：Go 单二进制
 │  ├─ main.go / config.go / library.go / chat.go / hub.go / protocol.go / media.go / *_test.go
@@ -66,7 +69,15 @@ go test ./...
 - 改 Go 代码：需要重新启动 `go run .`。改 `library.json` 或往 `media/` 放文件不需要重启。
 - 前端热更新开发：保持 `go run .` 运行，再在 `aniparty-ui-vue3/` 里 `pnpm dev`，访问 Vite 输出的地址。
 
-### 发布包（在仓库根目录）
+### 发布（GitHub Actions，推荐）
+
+- 发版：在干净工作区打 tag 并推送（如 `git tag v0.1.0`、`git push origin v0.1.0`，推 tag 前需用户同意）。`.github/workflows/release.yml` 会自动检查 / 构建 / 打包，并创建 **Draft Release**：附件固定名 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`，由自然人在 GitHub 网页确认后点 Publish。
+- 发布包内容：`aniparty-server`（linux/amd64）、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`；属主 `0:0`、脚本 755，**不含任何数据目录**（workflow 里有校验）。
+- `workflow_dispatch` 只试跑检查 / 构建并上传 Actions artifact（`VERSION` 为 `dev-<sha>`），不创建 Release。
+- workflow 不引用 secrets、不注入访问口令：直接使用 `aniparty-ui-vue3/index.html` 已提交的 `__AP_ACCESS_HASH__` / `__AP_ACCESS_NOTE__`；要启用口令就在打 tag 前改好并提交。
+- 部署：README 的「在 VPS 上用 AI 部署」入口 + `docs/deploy-with-ai.md`，AI 从 Release 下载安装 / 更新，不在 VPS 上构建。
+
+### 本地构建发布包（离线备选，在仓库根目录）
 
 ```cmd
 powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
@@ -75,7 +86,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -AccessHash <
 
 - 会清理并重建 `release/`：交叉编译的 `aniparty-server`（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`）、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`；**不含任何数据目录**。上传到 VPS 应用目录（如 `aniparty1225/`）。
 - `build-release.ps1` 是 **UTF-8 with BOM**（PowerShell 5.1 显示中文需要 BOM），编辑后请保留 BOM 与 LF。
-- VPS 上永远不构建、不装依赖；Go 二进制与前端 dist 只在 i3 构建后上传。
+- VPS 上永远不构建（不装 Go / Node 等开发环境）；Go 二进制与前端 dist 只在 i3 或 GitHub Actions 构建。
 
 ### 验证清单
 
@@ -96,7 +107,7 @@ set https_proxy=http://192.168.2.110:10811
 
 ## 6. 项目约定
 
-- **VPS 永不构建、永不装依赖**：VPS 上只允许 AI 改 `ap_public_data/library.json`、放 `ap_public_file/media/` 文件、用 `tmp/`；具体规则见 `aniparty-deploy-files/about-opencode/AGENTS.md`。
+- **VPS 永不构建、日常维护不装依赖**：VPS 上不装 Go / Node 等开发环境，不构建源码；日常维护只允许 AI 改 `ap_public_data/library.json`、放 `ap_public_file/media/` 文件、用 `tmp/`（见 `aniparty-deploy-files/about-opencode/AGENTS.md`）。首次部署 / 更新按 `docs/deploy-with-ai.md` 执行，允许安装系统包（ffmpeg / aria2）、配置 systemd 与 aria2 RPC，完成后以应用根目录 `AGENTS.md` 为准。
 - **协议 / 数据结构变更**：必须同时改 Go 实现、前端 TS 类型（`aniparty-ui-vue3/src/types.ts`）和 `docs/plan/README.md`（必要时同步 `about-opencode/` 的 VPS 约定与 skill）。
 - **数据写入约定**：`library.json` 原子写（同目录 `.tmp` + 改名覆盖）；后端只读并按 mtime + size 缓存。`ap_data/chat.jsonl` 只追加、绝不修改或删除。
 - **本地预览数据不要误提交**：本地可能往 `library.json` 加了预览用番剧（如桌面视频原档）且媒体文件不入库，`git status` 里 `library.json` 会是未提交修改。提交前看清改动，**不要默认 `git add -A`** 把预览数据一起提交，除非用户明确要求。
@@ -145,4 +156,4 @@ set https_proxy=http://192.168.2.110:10811
 - 提交前先看 `git status`，只 `git add` 本次相关的文件（尤其注意 `library.json` 的本地预览数据）。
 - **GitHub 远程**：`origin` = `https://github.com/haruki1953/ani-party.git`（公开仓库），本地 `main` 跟踪 `origin/main`。经用户授权，i3 可把 `main` 普通推送到 `origin`（`git push`）；`push --force`、改写已推送历史、推送其他分支 / tag 前必须先征得用户同意。速龙侧仓库独立，是否同步由自然人决定。
 - **凭据**：GitHub PAT 存在 i3 的 Windows 凭据管理器（全局 `credential.helper = wincred`，旧版 GCM 在此机器不可用），`git push` 会自动认证。不要把 token 写进仓库文件、`AGENTS.md`、文档或命令历史，也不要向用户索要已保存的 token。
-- **CI/CD 规划**：未来用 GitHub Actions 在 tag 上构建并创建 GitHub Release（见 `docs/plan/README.md` 8.4）；目前尚未配置 workflow，发布仍是 i3 本地 `build-release.ps1` + 上传 VPS。
+- **CI/CD**：`.github/workflows/release.yml` 已在 tag `v*` 上自动检查、构建并创建 Draft Release（`.github/workflows/` 的改动推送需要 PAT 具备 `workflow` scope）；`workflow_dispatch` 可试跑。发布包附件固定名 `aniparty-linux-amd64.tar.gz` + `SHA256SUMS`，本地 `build-release.ps1` 保留为离线备选。部署入口见 README + `docs/deploy-with-ai.md`，设计见 `docs/plan/README.md` 8.4 / 8.5。

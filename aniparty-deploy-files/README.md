@@ -1,6 +1,8 @@
 # AniParty 部署说明
 
-核心原则：**i3 负责构建，VPS 只负责运行**。VPS 上永远不安装 Go / Node / pnpm，也不执行构建；只上传在 i3 上构建好的产物。
+核心原则：**构建只在 i3 或 GitHub Actions 进行，VPS 只负责运行**。VPS 上永远不安装 Go / Node / pnpm 等开发环境，也不执行构建；只使用预构建产物。
+
+> **推荐部署方式**：把 GitHub Release 的预构建包交给 VPS 上的 AI 自动安装与更新，见仓库 [`docs/deploy-with-ai.md`](../docs/deploy-with-ai.md) 和根 `README.md` 的「在 VPS 上用 AI 部署」。本文件说明人工上传 / 离线构建的方式，作为备选与参考。
 
 ```
 aniparty-deploy-files/
@@ -14,14 +16,14 @@ aniparty-deploy-files/
 └─ 【让vps上的opencode自己安装本项目的提示词】.md
 ```
 
-## 一、在 i3 上构建发布包
+## 一、在 i3 上构建发布包（离线备选）
 
-在仓库根目录执行（PowerShell）：
+平时发版由 GitHub Actions 在 `v*` tag 上构建并创建 Draft Release（附件 `aniparty-linux-amd64.tar.gz`、`SHA256SUMS`，由自然人在 GitHub 网页确认后 Publish），不需要本地构建。需要离线打包时再在仓库根目录执行（PowerShell）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
 # 需要启用前端访问口令时（64 位十六进制 SHA-256）：
-powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -AccessHash <sha256>
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -AccessHash <sha256> -AccessNote "遇到问题请联系管理员"
 ```
 
 脚本会：
@@ -82,20 +84,20 @@ curl http://127.0.0.1:61225/api/health      # 应返回 {"ok":true}
 
 ## 三、更新部署
 
-1. 在 i3 上修改代码后重新执行 `scripts\build-release.ps1`（需要的话带 `-AccessHash`）。
-2. 上传覆盖程序文件到应用目录（只覆盖 `aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`；`release/` 里本来就没有数据目录，不会碰到 `ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`）。
-3. 重启服务：
+**推荐**：下载 GitHub Release 最新的 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`（或直接让 VPS 上的 AI 按 [`docs/deploy-with-ai.md`](../docs/deploy-with-ai.md) 执行），校验后解压覆盖程序文件到应用目录（只覆盖 `aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`，不会碰到 `ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`），然后重启服务。
+
+**离线方式**：在 i3 上修改代码后重新执行 `scripts\build-release.ps1`（需要的话带 `-AccessHash` / `-AccessNote`），上传覆盖程序文件到应用目录，然后重启服务：
 
 ```bash
 sudo systemctl restart aniparty
 curl http://127.0.0.1:61225/api/health
 ```
 
-> VPS 上的 opencode 可以按用户要求执行 `systemctl restart aniparty`，但**不要**让它执行任何构建或安装命令。
+> VPS 上的 opencode 可以按用户要求执行 `systemctl restart aniparty`，但**不要**让它执行任何构建命令。日常维护不装依赖；首次部署 / 更新按 `docs/deploy-with-ai.md` 才允许安装 ffmpeg / aria2 等运行工具。
 
 ## 四、前端访问口令（可选）
 
-- 在 `aniparty-ui-vue3/index.html` 里设置 `window.__AP_ACCESS_HASH__` 为口令的 SHA-256（小写十六进制），构建时写入产物；或在构建发布包时用 `-AccessHash <hash>` 注入到 `release/ap_public_dist/index.html`。
+- 在 `aniparty-ui-vue3/index.html` 里设置 `window.__AP_ACCESS_HASH__` 为口令的 SHA-256（小写十六进制），构建时写入产物；或在本地构建发布包时用 `-AccessHash <hash>` 注入到 `release/ap_public_dist/index.html`。GitHub Actions 构建直接使用仓库 `index.html` 里已提交的值（要启用就在打 tag 前改好并提交）。
 - 同文件的 `window.__AP_ACCESS_NOTE__` 是口令页底部显示的一句话（纯文本、可换行，一般写管理员联系方式，留空不显示）；构建发布包时可用 `-AccessNote "<提示语>"` 注入。
 - 口令留空 `""` 即关闭。
 - 直接修改 VPS 上 `ap_public_dist/index.html` 也能临时生效，但**下次部署前端时会被覆盖**。改完 `library.json` 里的数据不会影响它。
@@ -103,7 +105,7 @@ curl http://127.0.0.1:61225/api/health
 
 ## 五、说明
 
-- 默认端口 `:61225`，可用 systemd 的 `Environment=AP_ADDR=:61225` 或 `-addr` 修改；要 80 / 443 或 HTTPS 请在前面加反向代理（本期未包含）。
+- 默认端口 `61225`（监听地址用 systemd 的 `Environment=AP_ADDR=127.0.0.1:61225` 或 `-addr` 修改，模板默认只监听本机，对外由 nginx / Caddy 反代）；要 80 / 443 或 HTTPS 请在前面加反向代理（本期未包含）。
 - **建议生产环境套 HTTPS**（如 Caddy / Nginx 反代到 `127.0.0.1:61225`）：浏览器的「桌面通知」与「本地视频缓存（File System Access API）」都要求安全上下文（HTTPS 或 localhost），纯 HTTP 的公网 IP 下这两项不可用（本地缓存按钮会自动隐藏）。
 - 查看服务日志：`sudo journalctl -u aniparty -f`。排查连通性可先 `curl http://127.0.0.1:61225/api/health`，再确认云服务商安全组 / 防火墙已放行 61225。
 - 首次部署的 `library.json` 用空播放列表模板即可（`{"version":1,"updatedAt":"...","playlists":[]}`）；仓库里的 `library.json` 可能带本地预览数据（媒体文件不入库），不要直接照搬到 VPS。

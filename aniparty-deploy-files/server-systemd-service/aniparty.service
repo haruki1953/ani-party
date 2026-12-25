@@ -6,10 +6,11 @@ Wants=network-online.target
 [Service]
 Type=simple
 # 按 VPS 实际情况修改 User / Group / WorkingDirectory / ExecStart
+# 默认只监听本机，由 nginx / Caddy 等反代对外；若要直接公网访问，改为 AP_ADDR=:61225 并放行防火墙 / 安全组
 User=opencode
 Group=opencode
 WorkingDirectory=/home/opencode/aniparty1225
-Environment=AP_ADDR=:61225
+Environment=AP_ADDR=127.0.0.1:61225
 ExecStart=/home/opencode/aniparty1225/aniparty-server
 Restart=always
 RestartSec=3
