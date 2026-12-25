@@ -1,0 +1,170 @@
+name: Release
+
+# 推送 v* tag 时：检查、构建、打包，并创建一个 Draft Release（草稿），
+# 由自然人在 GitHub 网页上检查后手动 Publish。
+# workflow_dispatch 为试跑：只检查、构建、上传 Actions artifact，不创建 Release。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 检查、构建并打包
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v7
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: '10.8.1'
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: aniparty-ui-vue3/pnpm-lock.yaml
+
+      - name: 安装前端依赖
+        working-directory: aniparty-ui-vue3
+        run: pnpm install --frozen-lockfile
+
+      - name: 前端类型检查
+        working-directory: aniparty-ui-vue3
+        run: pnpm type-check
+
+      - name: 构建前端
+        working-directory: aniparty-ui-vue3
+        run: pnpm build
+
+      - name: 安装 Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: aniparty-server-go/go.mod
+          cache-dependency-path: aniparty-server-go/go.sum
+
+      - name: 后端静态检查与测试
+        working-directory: aniparty-server-go
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: 交叉编译后端（linux/amd64）
+        working-directory: aniparty-server-go
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: go build -trimpath -ldflags "-s -w" -o ../dist/aniparty-server .
+
+      - name: 组装发布目录并打包
+        run: |
+          set -euo pipefail
+          rm -rf dist/stage
+          mkdir -p dist/stage
+
+          cp dist/aniparty-server dist/stage/aniparty-server
+          chmod 755 dist/stage/aniparty-server
+          cp -r aniparty-server-go/ap_public_dist dist/stage/ap_public_dist
+          cp aniparty-deploy-files/about-opencode/AGENTS.md dist/stage/AGENTS.md
+          cp -r aniparty-deploy-files/about-opencode/.opencode dist/stage/.opencode
+          cp -r aniparty-deploy-files/about-opencode/scripts dist/stage/scripts
+          chmod 755 dist/stage/scripts/*.sh
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME}"
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          printf '%s\n' "$version" > dist/stage/VERSION
+
+          test -f dist/stage/ap_public_dist/index.html
+
+          # 发布包只含程序文件，禁止混入任何数据目录或数据文件
+          if find dist/stage \( -name ap_public_data -o -name ap_public_file -o -name ap_data -o -name tmp -o -name chat.jsonl \) | grep -q .; then
+            echo "错误：发布目录中出现数据目录或数据文件" >&2
+            exit 1
+          fi
+
+          # 属主统一为 root（0:0），保留脚本可执行位
+          tar --sort=name --owner=0 --group=0 --numeric-owner \
+            -C dist/stage -czf dist/aniparty-linux-amd64.tar.gz \
+            aniparty-server ap_public_dist AGENTS.md .opencode scripts VERSION
+
+          (cd dist && sha256sum aniparty-linux-amd64.tar.gz > SHA256SUMS)
+
+          echo "--- SHA256SUMS ---"
+          cat dist/SHA256SUMS
+          echo "--- 发布包内容 ---"
+          tar -tzf dist/aniparty-linux-amd64.tar.gz
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-package
+          path: |
+            dist/aniparty-linux-amd64.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 创建 Draft Release
+    needs: build
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@v8
+        with:
+          name: release-package
+          path: dist
+
+      - name: 创建或更新 Draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd dist
+
+          # 预发布 tag（如 v0.2.0-beta.1）自动标记 prerelease
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft)"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "错误：Release $TAG 已发布，不能覆盖；如需重发请先处理旧 Release 与 tag" >&2
+              exit 1
+            fi
+            echo "已存在 Draft Release，更新附件"
+            gh release upload "$TAG" --repo "$REPO" --clobber \
+              aniparty-linux-amd64.tar.gz SHA256SUMS
+          else
+            gh release create "$TAG" --repo "$REPO" \
+              --draft \
+              --title "AniParty $TAG" \
+              --generate-notes \
+              "${prerelease[@]}" \
+              aniparty-linux-amd64.tar.gz SHA256SUMS
+          fi
+
+          echo "Draft Release 已就绪，请到 GitHub 网页检查后手动 Publish：https://github.com/${REPO}/releases"
