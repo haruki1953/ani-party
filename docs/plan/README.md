@@ -17,7 +17,7 @@ AniParty 是一个自托管的「一起看」网页应用：主要用于一起�
 
 | 问题 | 决定 |
 | --- | --- |
-| 字幕 | 番剧尽量只下载硬字幕（内嵌）资源；转码时丢掉字幕流（硬字幕已烧在画面里） |
+| 字幕 | 番剧只下载硬字幕（内嵌）资源，**优先 ANi 字幕组**（用发布页 `Subtitle: HardSub` 确认），其他硬字幕组兜底；转码时丢掉字幕流（硬字幕已烧在画面里） |
 | 前端布局 | 左侧番剧库 / 播放器 / 选集 / 信息（顶栏只在左侧上方），右侧上下贯通的聊天栏（含在线用户） |
 | 生产构建 | VPS 上**永不构建**（不装 Go / Node 等开发环境）；后端二进制与前端 dist 由 i3 本地或 GitHub Actions 构建成 Release 发布包；VPS 部署阶段可安装 ffmpeg / aria2 等运行工具 |
 | 聊天历史 | 内存保留最近 200 条，新连接补发；不做「加载更早」 |
@@ -152,7 +152,9 @@ aniparty1225/
           "description": "",
           "duration": 1420.5,
           "url": "/file/media/261224233649-啊啊啊啊啊啊/261224233829-第1话-哈哈哈哈哈.mp4",
-          "addedAt": "2026-12-24T23:38:29+08:00"
+          "addedAt": "2026-12-24T23:38:29+08:00",
+          "sourceGroup": "ANi",
+          "sourceTitle": "[ANi] ... [1080P]"
         }
       ]
     },
@@ -206,6 +208,8 @@ aniparty1225/
 | `items[].duration` | number | 时长（秒，小数），由 ffprobe 获取 |
 | `items[].url` | string | 媒体相对 URL（`/file/...`），JSON 里存原始中文，不手动 URL 编码 |
 | `items[].addedAt` | string | 加入时间（ISO 8601） |
+| `items[].sourceGroup` | string（可选） | 字幕组 / 发布组，如 `ANi`；用于后续更新沿用同一版本，旧数据可省略 |
+| `items[].sourceTitle` | string（可选） | 原始资源标题，便于溯源，旧数据可省略 |
 
 **写入与读取约定**
 
@@ -585,15 +589,17 @@ aniparty-ui-vue3/
 ### 7.2 aria2 下载
 
 - RPC 地址：`http://127.0.0.1:6800/jsonrpc`；secret 从 aria2 配置（`rpc-secret`）读取，写进 JSON-RPC 的 `token:<secret>`。aria2 配置开启 `rpc-allow-origin-all=true`（返回 `Access-Control-Allow-Origin: *`），方便用户经 SSH 端口映射在本地浏览器用 AriaNg 等工具跨域查看；仍保持 `rpc-listen-all=false` 只听本机，不开放 6800 到公网。
-- **关键坑**：aria2 下载 BT 完成后默认继续做种，`tellStatus` 会长期是 `active` 而不是 `complete`。添加任务时必须在 options 里显式关闭做种，并在结束后清理任务记录：
+- **优先 `.torrent` + `aria2.addTorrent`，不要默认用磁力链接**：实测磁力链接在本机 aria2 上会长时间停在 `0.0MB/0.0MB`；从 AnimeGarden 资源的 `href` 发布页获取 `.torrent` 直链（常见 `https://dl.dmhy.org/YYYY/MM/DD/<btih小写hex>.torrent`），带 UA 与 Referer 下载并校验是 BitTorrent（bencode）文件后，base64 传给 `aria2.addTorrent` 即可正常下载。磁力仅作为 `.torrent` 确实拿不到、且告知用户后的最后兜底；磁力添加后 3 分钟仍 `0.0MB` 立即清理并改用 `.torrent`。
+- **关键坑**：aria2 下载 BT 完成后默认继续做种，`tellStatus` 会长期是 `active` 而不是 `complete`。添加任务时必须在 options 里显式关闭做种（`seed-time=0`，再带 `seed-ratio=0.0` 更稳），并在结束后清理任务记录：
 
 ```jsonc
-// method: aria2.addUri
+// method: aria2.addTorrent（params[1] 为 .torrent 文件的单行 base64）
 {
-  "jsonrpc": "2.0", "id": "ap-add", "method": "aria2.addUri",
+  "jsonrpc": "2.0", "id": "ap-add", "method": "aria2.addTorrent",
   "params": [
     "token:<secret>",
-    ["magnet:?xt=urn:btih:..."],
+    "<base64>",
+    [],
     {
       "dir": "/path/to/aniparty1225/tmp/<itemId>",
       "seed-time": "0",
@@ -603,15 +609,17 @@ aniparty-ui-vue3/
 }
 ```
 
-- `scripts/aria2_wait.sh <gid> [间隔秒=10]`：循环调用 `aria2.tellStatus`（字段 `gid,status,completedLength,totalLength,files,followedBy,errorMessage`），每 10 秒打印一次进度；`followedBy` 非空时切换到后续 gid 继续等；`complete` 退出码 0，`error`/`removed` 退出码 1。
+- `scripts/aria2_wait.sh <gid> [间隔秒=10]`：循环调用 `aria2.tellStatus`（字段 `gid,status,completedLength,totalLength,files,followedBy,errorMessage`），每 10 秒打印一次进度；`followedBy` 非空时切换到后续 gid 继续等；`complete` 退出码 0，`error`/`removed` 退出码 1。支持 `ARIA2_WAIT_TIMEOUT` 环境变量限制等待秒数（磁力兜底时设 `180`）。
 - 结束后：`aria2.remove(gid)`（若仍 active）→ `aria2.removeDownloadResult(gid)`。
-- 优先选单集种子；遇到整季合集时用 `aria2` 的 `select-file` 只下载需要的集，避免浪费磁盘和流量。
+- 优先选单集种子；遇到整季合集时用 `aria2.addTorrent` 带 `"pause":"true"` 添加，再用 `select-file` 只下载需要的集后 `unpause`，避免浪费磁盘和流量。
 - 封面不用 aria2，用 `curl -L --fail -o` 下载后压缩。
 
-### 7.3 选片规则（硬字幕）
+### 7.3 选片规则（ANi 优先 + 硬字幕）
 
-- 只选**硬字幕（内嵌）**资源：标题通常含 `内嵌`、`硬字幕`、`简体内嵌`、`简日内嵌`、`简繁内嵌`、`繁体内嵌` 等字样。
+- 用户长期看 ANi 字幕组的版本：**硬字幕优先选 `[ANi]`**（常见 Baha WEB-DL、1080P、繁体中文 CHT、AVC + AAC、MP4 单集种子）。ANi 标题通常不含 `内嵌` / `硬字幕`，不能按标题关键词直接排除；必须打开其 `href` 发布页，确认简介里有 `Subtitle: HardSub` 才算硬字幕。
+- 只有 ANi 没有该集资源、发布页无法确认硬字幕、或用户另有要求时，才改用其他硬字幕组，并在汇报里说明。其他组资源标题通常含 `内嵌`、`硬字幕`、`简体内嵌`、`简日内嵌`、`简繁内嵌`、`繁体内嵌` 等字样。
 - **注意区分**：`内封` / `外挂` / `软字幕` / `RAW` / `生肉` / `无字幕` 都是软字幕或无字幕，不要选。
+- 同一番组后续补集优先沿用已有 `items[].sourceGroup`（尤其 ANi），保持字幕与版本一致。
 - 优先级：单集种子 > 合集；1080p 优先；做种人数多、发布组稳定、体积合理的优先。
 - 如果实在找不到硬字幕资源：不要擅自下软字幕，先告诉用户情况并询问处理方式。
 
@@ -649,24 +657,24 @@ ffmpeg -y -i tmp/cover_src.jpg -vf "scale=320:-2" -q:v 6 "cover-<时间戳>.jpg"
 
 1. 从用户话语中确定动画名称（或 Bangumi 链接 / ID）。
 2. **查 Bangumi**（`api.bgm.tv`，请求带 `User-Agent`）：搜索条目（type=2 动画），取 `id`、中文名 / 原名、简介、封面、放送日期、集数、放送星期等，写入 `links`（Bangumi 条目页）。具体接口字段以实际返回为准。
-3. **查 AnimeGarden**（`animes.garden`）搜索资源，按 7.3 筛出硬字幕资源，选定要下载的集与种子。
+3. **查 AnimeGarden**（`animes.garden`）搜索资源（不要用 `keywords=内嵌` 过滤掉 ANi），按 7.3 先找 `[ANi]` 并用 `href` 发布页确认 `Subtitle: HardSub`，不够再选其他硬字幕组，选定要下载的集与种子。
 4. 生成命名：当前时间戳、清洗后的标题；在 `ap_public_file/media/` 下确定目录名 `<时间戳>-<标题>`。
-5. 通过 aria2 JSON-RPC 添加下载到 `tmp/<itemId>/`（options 带 `seed-time=0`），运行 `scripts/aria2_wait.sh` 等待完成，清理 aria2 任务记录。
+5. 从发布页获取 `.torrent` 直链，带 UA / Referer 下载并校验后通过 `aria2.addTorrent` 下载到 `tmp/<itemId>/`（options 带 `seed-time=0`、`seed-ratio=0.0`），运行 `scripts/aria2_wait.sh` 等待完成，清理 aria2 任务记录。用户可能指定先做最新集再补其他集。
 6. 确认下载文件（单集种子可能含多个文件，挑出正片文件），用 `scripts/transcode_360p.sh` 转 360p 到 `tmp/`，`ffprobe` 校验并取时长。
 7. `curl` 下载封面 → 压缩 → 命名 `cover-<时间戳>.jpg` 放入该番剧目录。
 8. 把成片按规则重命名放入番剧目录（先放入临时名再 `mv` 到最终名，避免暴露半成品）。
-9. 原子更新 `library.json`（临时文件 + `mv`）：不存在则新建 playlist（含 `bgmId`、`status`、`airWeekday`、`totalEpisodes` 等），存在则追加 item。
+9. 原子更新 `library.json`（临时文件 + `mv`）：不存在则新建 playlist（含 `bgmId`、`status`、`airWeekday`、`totalEpisodes` 等），存在则追加 item，并在 item 中尽量记录可选 `sourceGroup` / `sourceTitle`。
 10. 删除 `tmp/<itemId>/` 原始文件与临时文件。
-11. 验证：`curl -s http://127.0.0.1:61225/api/library` 能看到新条目；对视频 URL 发 `HEAD` 请求确认 200 / 206。最后用中文向用户汇报（下了哪一集、多大、时长、放在哪）。
+11. 验证：`curl -s http://127.0.0.1:61225/api/library` 能看到新条目；对视频 URL 发 `HEAD` 请求确认 200 / 206。最后用中文向用户汇报（番剧、集数、字幕组 / 资源标题 / 大小、成片大小与时长、存放路径、失败尝试与原因）。
 
 ### 7.7 工作流二：跟进番剧更新（skill `update-anime`）
 
 1. 读 `library.json`，筛选 `status == "airing"` 的 playlist。
 2. 为减少无效请求：默认只查 `airWeekday` 等于今天或昨天（或为 null）的条目；用户明确说「全部检查」时查全部 `airing`。
-3. 对每个候选：查 Bangumi 最新集数 / 是否完结；用 AnimeGarden 搜索最新硬字幕资源；与 `items[].episode` 比较。
-4. 有新集 → 按 7.6 的第 4~11 步（单集、顺序）下载转码并追加到 `library.json`。
+3. 对每个候选：查 Bangumi 最新集数 / 是否完结；用 AnimeGarden 搜索新集资源（同样 ANi 优先，用 `href` 确认 `Subtitle: HardSub`；沿用已有 `items[].sourceGroup`）；与 `items[].episode` 比较。
+4. 有新集 → 按 7.6 的第 4~11 步（单集、顺序；用户可指定先做最新集再补其他集）下载转码并追加到 `library.json`，item 尽量带 `sourceGroup` / `sourceTitle`。
 5. 若 Bangumi 显示已完结或集数已满 → 把 `status` 改为 `finished`。
-6. 汇总汇报：哪些番有新集并已处理、哪些没有、哪些已标记完结、失败项原因。
+6. 汇总汇报：哪些番有新集并已处理（含字幕组 / 资源大小 / 成片大小与时长）、哪些没有、哪些已标记完结、失败项及原因。
 
 ### 7.8 脚本与 SKILL 文件
 
@@ -808,10 +816,11 @@ WantedBy=multi-user.target
 
 - 角色：你是 AniParty 的维护者，负责添加动画、跟进更新、修改 `library.json` 等日常维护。
 - 路径说明：以本文件所在目录为应用根目录，`ap_public_data/`、`ap_public_file/media/`、`tmp/` 等相对路径。
-- 硬规则：不构建、不装依赖、不装工具；只写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`；不动 `ap_data/`、`ap_public_dist/`、二进制、systemd。
-- 数据与命名规范摘要（详见 `docs/plan` 中的约定，AGENTS.md 里要自包含关键部分：目录 / 文件命名、library.json 字段、原子写入、时区）。
-- 工具用法：aria2 JSON-RPC（地址、token 来源、`seed-time=0`、清理任务）、`scripts/aria2_wait.sh`、`scripts/transcode_360p.sh`、ffmpeg 基准参数、封面压缩。
-- 维护流程：指向 skill `add-anime` 与 `update-anime`；提醒一次只处理一集；找不到硬字幕资源先询问用户。
+- 硬规则：不构建、不装依赖、不装工具；只写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`；不动 `ap_data/`、`ap_public_dist/`、二进制、systemd、aria2 配置。
+- 用户偏好：硬字幕优先 `[ANi]`（用 `href` 发布页 `Subtitle: HardSub` 确认，其他硬字幕组兜底并说明）、同一番组沿用原字幕组、下载优先 `.torrent` + `aria2.addTorrent`（磁力仅最后兜底且 3 分钟 `0.0MB` 即清理换源）、一次只处理一集、完成后中文汇报字幕组 / 资源 / 成片 / 路径 / 失败原因。
+- 数据与命名规范摘要（详见 `docs/plan` 中的约定，AGENTS.md 里要自包含关键部分：目录 / 文件命名、library.json 字段含可选 `sourceGroup` / `sourceTitle`、原子写入、时区）。
+- 工具用法：aria2 JSON-RPC（地址、token 来源、`addTorrent`、`seed-time=0`、清理任务）、`scripts/aria2_wait.sh`、`scripts/transcode_360p.sh`、ffmpeg 基准参数、封面压缩。
+- 维护流程：指向 skill `add-anime` 与 `update-anime`；提醒一次只处理一集（支持用户指定先做最新集）；找不到硬字幕资源先询问用户。
 - 完成后如何自检（`/api/library`、`HEAD` 视频 URL）与汇报格式。
 
 ### 9.3 与 opencode 的目录对应

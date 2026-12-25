@@ -1,11 +1,11 @@
 ---
 name: add-anime
-description: 当用户要求在 AniParty 中添加一部动画 / 番剧 / 音乐 / MV 时使用。查 Bangumi 资料、在 AnimeGarden 搜索硬字幕种子、用 aria2 JSON-RPC 下载、ffmpeg 转 360p、用 curl 下载并压缩封面、放到 ap_public_file/media/ 并原子更新 ap_public_data/library.json。
+description: 当用户要求在 AniParty 中添加一部动画 / 番剧 / 音乐 / MV 时使用。查 Bangumi 资料、在 AnimeGarden 搜索资源（硬字幕优先 ANi，发布页确认 HardSub）、下载 .torrent 并用 aria2 JSON-RPC 的 addTorrent 下载、ffmpeg 转 360p、用 curl 下载并压缩封面、放到 ap_public_file/media/ 并原子更新 ap_public_data/library.json。
 ---
 
 # 添加动画到 AniParty
 
-先读应用根目录的 `AGENTS.md`，遵守其中的硬规则（不构建、不装依赖、只写指定目录、一次只处理一集、只下硬字幕、`TZ=Asia/Shanghai`、原子写 `library.json`）。
+先读应用根目录的 `AGENTS.md`，遵守其中的硬规则（不构建、不装依赖、只写指定目录、一次只处理一集、硬字幕优先 ANi、下载优先 `.torrent`、`TZ=Asia/Shanghai`、原子写 `library.json`）。
 下面所有相对路径都相对**应用根目录**；先 `cd` 到那里并确认 `pwd`。示例里的命令缺少 `jq` 也能跑：curl 输出的 JSON 直接读即可。
 
 ## 1. 确定条目与时间戳
@@ -46,34 +46,37 @@ curl -sS -A "$UA" 'https://api.bgm.tv/v0/subjects/543360'
 
 先读 `ap_public_data/library.json`：**如果已存在同一 `bgmId` 的 playlist**，不要新建目录和条目，而是沿用它的目录与 `id`，直接跳到第 4 步（下载本集）并追加 item。
 
-## 3. 在 AnimeGarden 搜索硬字幕资源
+## 3. 在 AnimeGarden 搜索资源（ANi 优先 + 硬字幕）
 
 ```bash
 # 推荐：按 Bangumi 条目 ID 搜索（API 文档：https://animes.garden/docs/api）
+# 不要加 keywords=内嵌：ANi 标题通常不含 内嵌/硬字幕，会被直接筛掉
 curl -sS -G 'https://api.animes.garden/resources' \
   --data-urlencode "subject=${BGM_ID}" \
   --data-urlencode 'type=动画' \
   --data-urlencode 'pageSize=100'
 
-# 按 subject 搜不到时退化为关键词搜索（keywords 要求标题同时包含）
+# 按 subject 搜不到时退化为关键词搜索（include 匹配标题；同样不要加 keywords=内嵌）
 curl -sS -G 'https://api.animes.garden/resources' \
   --data-urlencode 'type=动画' \
   --data-urlencode "include=${TITLE}" \
-  --data-urlencode 'keywords=内嵌' \
   --data-urlencode 'pageSize=100'
 ```
 
 返回的 `resources[]` 每条通常有 `title`、`magnet`、`size`、`createdAt`、`fansub`、`publisher`、`subjectId`、`href`、`provider`；`pagination.complete` 为 `true` 表示没有下一页。
 
-**筛选规则（看标题）**
+**筛选规则（ANi 优先，再选其他硬字幕组）**
 
-- 只要硬字幕（内嵌）：标题必须含 `内嵌` 或 `硬字幕`（如 `简日内嵌`、`简繁日内嵌`、`繁日内嵌`、`简体内嵌`、`简繁内嵌`）。
-- 排除：`内封`、`外挂`、`软字幕`、`RAW`、`生肉`、`无字幕`（`内嵌` ≠ `内封`，务必看清）。
+- **优先选 `[ANi]`**：在 `resources[]` 里找 `fansub` / `publisher` / 标题含 `ANi` 的资源（常见特征：Baha WEB-DL、1080P、繁体中文 CHT、AVC + AAC、MP4 单集种子）。
+- **ANi 必须验证发布页**：ANi 标题通常不含 `内嵌` / `硬字幕`，不能按标题关键词直接排除。用 `href` 打开其发布页（如 `curl -sS -L -A "haruki1953/ani-party (opencode on VPS)" -e 'https://animes.garden/' "<href>"`），确认简介里有 `Subtitle: HardSub` 才算硬字幕。
+- **其他硬字幕组**：标题必须含 `内嵌` 或 `硬字幕`（如 `简日内嵌`、`简繁日内嵌`、`繁日内嵌`、`简体内嵌`、`简繁内嵌`）；排除 `内封`、`外挂`、`软字幕`、`RAW`、`生肉`、`无字幕`（`内嵌` ≠ `内封`，务必看清）。只有 ANi 没有该集资源、发布页无法确认硬字幕、或用户另有要求时，才改用其他硬字幕组，并在汇报里说明。
 - 匹配目标集数：从标题识别集数（`[12]`、`- 12`、`第12话`、`S01E12` 等）。
-- 优先级：**单集种子 > 合集**；`1080p` 优先；做种 / 发布较新、字幕组稳定、体积合理的优先。合集（如 `01-12 合集`）只有没有单集硬字幕资源时才选，且下载时只取目标集（见第 4 步）。
+- 优先级：**单集种子 > 合集**；`1080p` 优先；做种 / 发布较新、字幕组稳定、体积合理的优先。合集（如 `01-12 合集`）只有没有单集硬字幕资源时才选，且下载时只取目标集（见第 4 步）。同一番组已有 `items[].sourceGroup` 时优先沿用该字幕组。
 - 完全找不到硬字幕资源：停下来告诉用户搜到了哪些（例如只有内封 / 外挂），询问是否接受软字幕或其他处理方式，**不要擅自下载软字幕**。
 
 ## 4. 用 aria2 JSON-RPC 下载（一次只下这一集）
+
+**默认用 `.torrent` + `aria2.addTorrent`，不要默认用磁力链接**（实测磁力链接在本机 aria2 上会长时间停在 `0.0MB/0.0MB`）。
 
 ```bash
 # 读取 rpc-secret（与 scripts/aria2_wait.sh 相同的查找顺序）
@@ -82,12 +85,21 @@ APP_DIR="$(pwd)"
 ITEM_TS="$(TZ=Asia/Shanghai date +%y%m%d%H%M%S)"
 TASK_DIR="${APP_DIR}/tmp/${ITEM_TS}"
 mkdir -p "$TASK_DIR"
+UA="haruki1953/ani-party (opencode on VPS)"
 
-# 添加磁力任务：必须 seed-time=0，否则下载完会继续做种导致 tellStatus 长期是 active
-curl -sS http://127.0.0.1:6800/jsonrpc -H 'Content-Type: application/json' -d "{
-  \"jsonrpc\":\"2.0\",\"id\":\"ap-add\",\"method\":\"aria2.addUri\",
-  \"params\":[\"token:${ARIA2_SECRET}\",[\"${MAGNET}\"],{\"dir\":\"${TASK_DIR}\",\"seed-time\":\"0\",\"seed-ratio\":\"0.0\"}]
-}"
+# 从发布页 href 取得 .torrent 直链：形如 https://dl.dmhy.org/YYYY/MM/DD/<btih小写hex>.torrent
+# （优先从 href 发布页里的种子链接读取；也可用资源 createdAt 的 Asia/Shanghai 日期 + magnet 里的 btih 拼出）
+HREF="<发布页 href>"
+TORRENT_URL="<.torrent 直链>"
+curl -L --fail -A "$UA" -e "$HREF" -o "$TASK_DIR/source.torrent" "$TORRENT_URL"
+# 校验是 BitTorrent（bencode）文件，而不是 HTML / 错误页
+head -c 1 "$TASK_DIR/source.torrent" | grep -q 'd' && grep -aq '4:info' "$TASK_DIR/source.torrent"
+
+# 添加 .torrent 任务：必须 seed-time=0，否则下载完会继续做种导致 tellStatus 长期是 active
+B64="$(base64 "$TASK_DIR/source.torrent" | tr -d '\n')"
+printf '{"jsonrpc":"2.0","id":"ap-add","method":"aria2.addTorrent","params":["token:%s","%s",[],{"dir":"%s","seed-time":"0","seed-ratio":"0.0"}]}' \
+  "$ARIA2_SECRET" "$B64" "$TASK_DIR" > "$TASK_DIR/add.json"
+curl -sS http://127.0.0.1:6800/jsonrpc -H 'Content-Type: application/json' --data-binary @"$TASK_DIR/add.json"
 ```
 
 返回的 `result` 是 gid，然后：
@@ -100,7 +112,8 @@ bash scripts/aria2_wait.sh "$GID"        # 每 10 秒打印进度；exit 0 = com
 - `aria2_wait.sh` 退出码非 0：用 `aria2.tellStatus` 看 `errorMessage`，把原因告诉用户并清理任务，不要反复重试同一个死种（可以换一个资源重试一次）。
 - 完成后清理 aria2 任务记录（`aria2.remove` 如果还 active，再 `aria2.removeDownloadResult`，命令见 `AGENTS.md` 第 4 节）。
 - 查看下载到的文件：`find "$TASK_DIR" -type f -printf '%s\t%p\n' | sort -nr | head -n 20`。
-- 遇到整季合集种子：用 `aria2.addUri` 加 `"pause":"true"` 添加，`aria2.tellStatus` 查看 `files` 的索引，再用 `aria2.changeOption` 设 `select-file` 只选目标集，最后 `aria2.unpause`（具体命令见 AGENTS.md 第 4 节）。
+- 遇到整季合集种子：用 `aria2.addTorrent` 加 `"pause":"true"` 添加，`aria2.tellStatus` 查看 `files` 的索引，再用 `aria2.changeOption` 设 `select-file` 只选目标集，最后 `aria2.unpause`（具体命令见 AGENTS.md 第 4 节）。
+- 磁力链接仅作为最后兜底：只有 `.torrent` 直链确实拿不到、且先告知用户后，才用 `aria2.addUri` 添加磁力（options 同样带 `seed-time=0`、`seed-ratio=0.0`），并用 `ARIA2_WAIT_TIMEOUT=180 bash scripts/aria2_wait.sh "$GID"` 等待；3 分钟仍是 `0.0MB` 或超时就立即清理任务记录与 `tmp/`，改用 `.torrent`，不要干等。
 
 ## 5. 转码为 360p mp4
 
@@ -137,11 +150,12 @@ mv "$TASK_DIR/cover-${ITEM_TS}.jpg" "$DIR/cover-${ITEM_TS}.jpg"
 
 - 先确认目标文件名不存在；`items[].id` = `${ITEM_TS}`，`url` = `/file/${DIR}/${最终文件名}`（保留原始中文，不做 URL 编码）。
 - `duration` 用 `ffprobe -v error -show_entries format=duration -of csv=p=0 <成片>` 得到的秒数（保留 1 位小数即可）。
+- 记录来源：item 尽量写入可选字段 `sourceGroup`（字幕组 / 发布组，如 `"ANi"`）与 `sourceTitle`（原始资源标题）。
 
 ## 8. 原子更新 `ap_public_data/library.json`
 
 1. 完整读取当前 `library.json`（别丢已有数据）。
-2. 新番组就新建 playlist 对象；已有番组就追加 item（按 `episode` 顺序排列，去重：已存在相同 `episode` 就先问用户是否覆盖）。
+2. 新番组就新建 playlist 对象；已有番组就追加 item（按 `episode` 顺序排列，去重：已存在相同 `episode` 就先问用户是否覆盖）。item 尽量带上 `sourceGroup` / `sourceTitle`。
 3. 更新顶层 `updatedAt` 为当前时间：`TZ=Asia/Shanghai date +%Y-%m-%dT%H:%M:%S+08:00`。
 4. 先写到 `ap_public_data/library.json.tmp`，确认是合法 JSON 后 `mv` 原子替换：
 
@@ -159,4 +173,4 @@ curl -sS http://127.0.0.1:61225/api/library >/dev/null && echo LIBRARY_OK
 curl -sS -I "http://127.0.0.1:61225<成片的 url>" | head -n 5    # 应看到 200 与 Content-Type: video/mp4
 ```
 
-最后用中文向用户汇报：哪部番、第几话、选的是哪个硬字幕资源（字幕组 / 标题 / 大小）、成片大小与时长、存放路径；如果过程有降级或失败，如实说明。
+最后用中文向用户汇报：番剧、集数、所选字幕组 / 资源标题 / 资源大小、成片大小与时长、存放路径；如果过程有降级或失败，如实说明尝试与原因。

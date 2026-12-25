@@ -18,6 +18,10 @@ export interface MediaItem {
   /** 媒体相对 URL，如 /file/media/xxx/xxx.mp4 */
   url: string
   addedAt?: string
+  /** 可选：字幕组 / 发布组，如 ANi */
+  sourceGroup?: string
+  /** 可选：原始资源标题，便于溯源 */
+  sourceTitle?: string
 }
 
 export interface Playlist {
