@@ -4,6 +4,14 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* shadcn-vue 组件（Switch / RadioGroup / Slider / ScrollBar）用的简写 data-* 变体：
+   Tailwind 默认只把它们编译成 [data-checked] 这类属性存在性选择器，
+   而 reka-ui 实际输出的是 data-state="checked" / data-orientation="vertical"，这里把两者都匹配上。 */
+@custom-variant data-checked (&[data-state="checked"], &[data-checked]);
+@custom-variant data-unchecked (&[data-state="unchecked"], &[data-unchecked]);
+@custom-variant data-horizontal (&[data-orientation="horizontal"], &[data-horizontal]);
+@custom-variant data-vertical (&[data-orientation="vertical"], &[data-vertical]);
+
 /* 不使用任何在线字体 / 外部 CDN，全部走系统字体（含中文回退）。 */
 @theme inline {
   --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, -apple-system, "Segoe UI", sans-serif;

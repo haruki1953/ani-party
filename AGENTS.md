@@ -80,7 +80,7 @@ set https_proxy=http://192.168.2.110:10811
 - **新消息提醒**：逻辑在 `src/lib/notify.ts`（Web Audio 提示音、系统通知、标题未读）；`main.ts` 必须保留 `import 'vue-sonner/style.css'`，否则 toast 会掉进文档流把页面顶起来。
 - **纯前端设置**：`src/stores/settings.ts`（localStorage `ap_settings`），只影响本机用户。现有项：`autoplayOnEnter`（进入列表是否立即播放；关闭时未点播放不设置 `<video src>`，不预加载）、`contentMaxWidth`（播放页内容列最大宽度）、`endAction`（播完行为：pause / repeat-one / next / loop-list / shuffle）；入口在顶栏设置按钮的 `SettingsDialog.vue`。新增设置项沿用同一 store 并在设置对话框里加控件。
 - **本地视频缓存**：`src/stores/cache.ts`，Chrome/Edge 的 File System Access API（`showDirectoryPicker`，仅 HTTPS / localhost 可用），文件存到用户自选目录的 `media/<番剧目录>/<文件名>`，目录句柄存 IndexedDB `aniparty-cache`；播放时 `resolvePlaybackSource` 命中缓存就用本地 blob URL，否则服务器 URL；不支持的浏览器自动隐藏下载入口并在设置里说明。不要破坏「未播放不预加载」的逻辑：`PlayerArea.loadCurrent` 只在 `player.pendingPlay` 为真时才解析并设置视频源。
-- **shadcn-vue CLI 注意**：运行 `shadcn-vue add` 会把 Google Fonts 的 `@import` 重新加到 `src/style.css` 顶部并在末尾追加重复的 `@layer base`，加完组件后必须删掉，保持无外链字体。
+- **shadcn-vue CLI 注意**：运行 `shadcn-vue add` 会把 Google Fonts 的 `@import` 重新加到 `src/style.css` 顶部并在末尾追加重复的 `@layer base`，加完组件后必须删掉，保持无外链字体。`src/style.css` 顶部的 `@custom-variant data-checked / data-unchecked / data-horizontal / data-vertical` 不能删：reka-ui 输出的是 `data-state` / `data-orientation`，缺少它们时 Switch、RadioGroup、Slider、ScrollBar 的选中 / 方向样式不会生效（开关点不动、单选圆点不填充）。
 - **生成物不手改、不提交**：`aniparty-server-go/ap_public_dist/` 是构建产物；`ap_data/chat.jsonl`、媒体文件、`release/` 不提交。
 - **前端不引用任何外部 CDN / 在线字体 / 外链图片**，全部本地打包。
 - **纯文本渲染**：聊天内容禁止 `v-html`，只用文本插值。
