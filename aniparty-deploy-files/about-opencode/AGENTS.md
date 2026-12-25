@@ -41,7 +41,7 @@
 
 ## 4. aria2 下载（JSON-RPC）
 
-- 地址：`http://127.0.0.1:6800/jsonrpc`；`rpc-secret` 在 aria2 配置里（常见 `~/.aria2/aria2.conf`、`/etc/aria2/aria2.conf`，找 `rpc-secret=` 那一行）。`scripts/aria2_wait.sh` 会自动读取，也可以用环境变量 `ARIA2_SECRET` / `ARIA2_CONF` 指定。
+- 地址：`http://127.0.0.1:6800/jsonrpc`；`rpc-secret` 在 aria2 配置里（常见 `~/.aria2/aria2.conf`、`/etc/aria2/aria2.conf`，找 `rpc-secret=` 那一行）。`scripts/aria2_wait.sh` 会自动读取，也可以用环境变量 `ARIA2_SECRET` / `ARIA2_CONF` 指定。配置里的 `rpc-allow-origin-all=true` 仅用于用户经 SSH 端口映射在本地浏览器用 AriaNg 跨域查看，不影响本机 curl / 脚本调用；aria2 仍只监听 `127.0.0.1:6800`，不要改 aria2 配置或监听地址。
 - **关键坑**：BT 下载完成后 aria2 默认继续做种，`tellStatus` 会长期是 `active` 而不是 `complete`。添加任务时**必须**在 options 里传 `"seed-time":"0"`（再带上 `"seed-ratio":"0.0"` 更稳）。
 - 添加磁力任务（`id` 可自取，`dir` 用应用根目录下 `tmp/<itemId>` 的**绝对路径**）：
 

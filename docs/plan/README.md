@@ -584,7 +584,7 @@ aniparty-ui-vue3/
 
 ### 7.2 aria2 下载
 
-- RPC 地址：`http://127.0.0.1:6800/jsonrpc`；secret 从 aria2 配置（`rpc-secret`）读取，写进 JSON-RPC 的 `token:<secret>`。
+- RPC 地址：`http://127.0.0.1:6800/jsonrpc`；secret 从 aria2 配置（`rpc-secret`）读取，写进 JSON-RPC 的 `token:<secret>`。aria2 配置开启 `rpc-allow-origin-all=true`（返回 `Access-Control-Allow-Origin: *`），方便用户经 SSH 端口映射在本地浏览器用 AriaNg 等工具跨域查看；仍保持 `rpc-listen-all=false` 只听本机，不开放 6800 到公网。
 - **关键坑**：aria2 下载 BT 完成后默认继续做种，`tellStatus` 会长期是 `active` 而不是 `complete`。添加任务时必须在 options 里显式关闭做种，并在结束后清理任务记录：
 
 ```jsonc
@@ -775,7 +775,7 @@ WantedBy=multi-user.target
   - 默认应用目录 `/opt/aniparty`、运行用户 = 当前用户（VPS 上 opencode 是 root 就用 root）、systemd 服务 `aniparty`、`Environment=AP_ADDR=127.0.0.1:61225`（只监听本机）。
   - 创建缺失的数据目录；仅 `library.json` 不存在时创建空库；绝不覆盖已有 `library.json`、`ap_public_file/`、`ap_data/`、`tmp/`。
   - 不配置 nginx / 域名 / HTTPS / 云安全组，由自然人自行反代到 `127.0.0.1:61225`（文档提示 `/ws` 需要 WebSocket Upgrade 头、`/file/` 建议关闭缓冲并保留 Range）。
-  - 按需检查并安装配置 `ffmpeg` / `ffprobe` / `aria2`：用系统包管理器安装；aria2 在 `~/.aria2/aria2.conf` 配 `enable-rpc=true`、`rpc-listen-all=false`、`rpc-listen-port=6800`、`rpc-secret`（600 权限）并常驻 systemd（与 skills / `aria2_wait.sh` 读取的路径与端口一致）；不打印 `rpc-secret`。
+  - 按需检查并安装配置 `ffmpeg` / `ffprobe` / `aria2`：用系统包管理器安装；aria2 在 `~/.aria2/aria2.conf` 配 `enable-rpc=true`、`rpc-listen-all=false`、`rpc-allow-origin-all=true`、`rpc-listen-port=6800`、`rpc-secret`（600 权限）并常驻 systemd（与 skills / `aria2_wait.sh` 读取的路径与端口一致）；已有配置只补缺失项（含 `rpc-allow-origin-all=true`）并 `systemctl restart aria2`，不更换已有 `rpc-secret`；`rpc-allow-origin-all=true` 用于本地浏览器 AriaNg 经 SSH 端口映射跨域访问；不打印 `rpc-secret`。
   - 需要 root / sudo 而没有权限、安装失败、GitHub 不通时：输出命令清单或让用户手动下载，不假装修好。
   - 更新部署：下载校验后 `tar --no-same-owner -xzf ... -C "$APP_DIR"` 覆盖程序文件（不含数据目录），`systemctl restart aniparty` 并健康检查；用 `VERSION` 对比版本。
 - 与 8.3 的关系：8.3 的提示词对应「人工把本地构建的 release 上传到 VPS」的离线方式；8.5 是公开部署 / 更新的推荐方式，两者共存。

@@ -175,7 +175,8 @@ ffmpeg -hide_banner -encoders 2>/dev/null | grep -E 'libx264|[[:space:]]aac[[:sp
 skill 通过 `http://127.0.0.1:6800/jsonrpc` 调 aria2；`scripts/aria2_wait.sh` 会从 `$HOME/.aria2/aria2.conf`、`$HOME/.config/aria2/aria2.conf`、`/etc/aria2/aria2.conf` 读取 `rpc-secret`。
 
 - 维护 AI（opencode）和 aria2 必须是同一个用户 / 同一个 `$HOME`（root 部署时配置文件就是 `/root/.aria2/aria2.conf`）。
-- 先检查是否已有可用的 aria2 RPC（`ss -ltnp | grep 6800` 或请求 `http://127.0.0.1:6800/jsonrpc`）以及已有配置：**已有则复用，只补齐缺失项，不要整份覆盖、不要更换已有 `rpc-secret`**。
+- **跨域**：`rpc-allow-origin-all=true` 让 aria2 返回 `Access-Control-Allow-Origin: *`，供用户在本地浏览器用 AriaNg（经 SSH 端口映射访问 VPS `127.0.0.1:6800`）等网页工具直接调用 JSON-RPC。仍保持 `rpc-listen-all=false`（只监听 VPS 本机，不开放 6800 到公网）。
+- 先检查是否已有可用的 aria2 RPC（`ss -ltnp | grep 6800` 或请求 `http://127.0.0.1:6800/jsonrpc`）以及已有配置：**已有则复用，只补齐缺失项（包括 `rpc-allow-origin-all=true`），不要整份覆盖、不要更换已有 `rpc-secret`**。修改配置后执行 `systemctl restart aria2` 使其生效。
 - 只有配置文件不存在（或确实缺少 RPC 项）时才创建 / 补齐。已有文件先备份，再用编辑工具补上缺少的键；下面的整段写入命令仅用于**新建**：
 
 ```bash
@@ -184,6 +185,7 @@ SECRET="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 cat > "$HOME/.aria2/aria2.conf" <<EOF
 enable-rpc=true
 rpc-listen-all=false
+rpc-allow-origin-all=true
 rpc-listen-port=6800
 rpc-secret=${SECRET}
 continue=true
@@ -225,6 +227,15 @@ curl -fsS http://127.0.0.1:6800/jsonrpc -H 'Content-Type: application/json' \
 ```
 
 返回内容含 `version` 即成功。
+
+再验证跨域响应头（模拟本地浏览器 AriaNg 经 `file://` 发起的跨域请求；应输出 `Access-Control-Allow-Origin: *`）：
+
+```bash
+curl -fsS -D - -o /dev/null http://127.0.0.1:6800/jsonrpc \
+  -H 'Origin: null' -H 'Content-Type: application/json' \
+  -d "{\"jsonrpc\":\"2.0\",\"id\":\"cors-check\",\"method\":\"aria2.getVersion\",\"params\":[\"token:${SECRET}\"]}" \
+  | grep -i '^Access-Control-Allow-Origin:'
+```
 
 ## 6. 首次部署完成后的自检与汇报
 
