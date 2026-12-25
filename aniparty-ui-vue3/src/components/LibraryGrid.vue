@@ -38,16 +38,6 @@ function openPlaylist(pl: Playlist) {
 
 <template>
   <div class="mx-auto w-full max-w-[1400px] p-6">
-    <div class="mb-5 flex items-end justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-semibold tracking-tight">番剧库</h1>
-        <p class="mt-1 text-sm text-muted-foreground">挑一部一起看，右侧聊天室随时开聊。</p>
-      </div>
-      <span v-if="library.playlists.length" class="text-sm whitespace-nowrap text-muted-foreground">
-        {{ library.playlists.length }} 个播放列表
-      </span>
-    </div>
-
     <div
       v-if="library.error"
       class="mb-5 flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"

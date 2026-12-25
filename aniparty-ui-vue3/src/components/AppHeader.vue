@@ -69,6 +69,10 @@ const badgeClass = computed(() => {
     </div>
 
     <div class="ml-auto flex shrink-0 items-center gap-1">
+      <span class="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs whitespace-nowrap" :class="badgeClass">
+        <span class="size-1.5 rounded-full" :class="dotClass" />
+        {{ statusText }}
+      </span>
       <Button variant="ghost" size="icon-sm" title="刷新番剧数据" :disabled="library.loading" @click="library.load()">
         <RefreshCwIcon :class="library.loading ? 'animate-spin' : ''" />
       </Button>
@@ -84,10 +88,6 @@ const badgeClass = computed(() => {
         <SunIcon v-if="theme === 'dark'" />
         <MoonIcon v-else />
       </Button>
-      <span class="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs whitespace-nowrap" :class="badgeClass">
-        <span class="size-1.5 rounded-full" :class="dotClass" />
-        {{ statusText }}
-      </span>
       <Button variant="ghost" size="sm" class="max-w-[160px]" title="修改昵称" @click="user.openNameDialog()">
         <PencilIcon class="shrink-0" />
         <span class="truncate">{{ user.name }}</span>

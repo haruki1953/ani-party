@@ -46,13 +46,16 @@ function onEndActionChange(value: unknown) {
 
 <template>
   <Dialog :open="settings.dialogOpen" @update:open="settings.setDialogOpen">
-    <DialogContent class="max-h-[86vh] overflow-y-auto sm:max-w-lg">
-      <DialogHeader>
+    <DialogContent class="flex max-h-[86vh] flex-col gap-4 overflow-hidden sm:max-w-lg">
+      <DialogHeader class="shrink-0">
         <DialogTitle>设置</DialogTitle>
         <DialogDescription>以下都是纯前端设置，只保存在当前浏览器，只影响你自己。</DialogDescription>
       </DialogHeader>
 
-      <section class="flex flex-col gap-3">
+      <!-- 只有中间内容区滚动；标题与底部按钮栏固定，底栏两个底角保持完整圆角 -->
+      <div class="-mx-4 min-h-0 flex-1 overflow-y-auto px-4">
+        <div class="flex flex-col gap-4">
+          <section class="flex flex-col gap-3">
         <h3 class="text-sm font-semibold">播放</h3>
 
         <!-- 进入播放列表后立即播放 -->
@@ -186,8 +189,10 @@ function onEndActionChange(value: unknown) {
           </p>
         </template>
       </section>
+        </div>
+      </div>
 
-      <DialogFooter class="flex items-center justify-between gap-2 sm:justify-between">
+      <DialogFooter class="flex shrink-0 items-center justify-between gap-2 sm:justify-between">
         <Button variant="ghost" size="sm" @click="settings.reset()">
           <RotateCcwIcon />
           恢复默认
