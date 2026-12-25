@@ -13,6 +13,7 @@ import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
 import { useUserStore } from '@/stores/user'
 import { useSocket } from '@/composables/useSocket'
+import { initNotify } from '@/lib/notify'
 
 const library = useLibraryStore()
 const player = usePlayerStore()
@@ -20,6 +21,7 @@ const user = useUserStore()
 const socket = useSocket()
 
 let presenceTimer: number | undefined
+let cleanupNotify: (() => void) | undefined
 let restoredFromUrl = false
 
 // 上报当前观看状态与进度（未在观看时上报空列表 / 暂停）
@@ -65,6 +67,7 @@ watch(
 )
 
 onMounted(async () => {
+  cleanupNotify = initNotify()
   socket.start()
   // 播放中每 3 秒上报一次进度
   presenceTimer = window.setInterval(() => {
@@ -75,16 +78,17 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   if (presenceTimer !== undefined) window.clearInterval(presenceTimer)
+  cleanupNotify?.()
   socket.stop()
 })
 </script>
 
 <template>
-  <div class="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
-    <AppHeader />
-
-    <div class="flex min-h-0 flex-1">
-      <main class="min-w-0 flex-1 overflow-y-auto">
+  <div class="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+    <!-- 左侧：顶栏 + 番剧库 / 播放器（顶栏只覆盖左半侧，右半侧聊天栏上下贯通） -->
+    <div class="flex min-w-0 flex-1 flex-col">
+      <AppHeader />
+      <main class="min-h-0 flex-1 overflow-y-auto">
         <LibraryGrid v-if="!player.hasSelection" />
         <div v-else class="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-4">
           <PlayerArea />
@@ -94,12 +98,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </main>
-
-      <aside class="flex w-[380px] shrink-0 flex-col border-l border-border bg-card/30">
-        <OnlineUsers />
-        <ChatPanel />
-      </aside>
     </div>
+
+    <!-- 右侧：在线用户 + 聊天室，占满整列高度 -->
+    <aside class="flex w-[380px] shrink-0 flex-col border-l border-border bg-card/30">
+      <OnlineUsers />
+      <ChatPanel />
+    </aside>
 
     <NicknameDialog />
     <Toaster position="top-center" :duration="2500" />

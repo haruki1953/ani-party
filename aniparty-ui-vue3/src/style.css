@@ -125,4 +125,16 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
   }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+}
+
+/* 聊天昵称颜色随明暗主题变化：色相由 JS 通过 --user-hue 传入 */
+.user-name {
+  color: hsl(var(--user-hue, 220) 65% 36%);
+}
+.dark .user-name {
+  color: hsl(var(--user-hue, 220) 70% 72%);
 }

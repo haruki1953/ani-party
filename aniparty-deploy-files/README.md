@@ -73,10 +73,10 @@ sudo systemctl status aniparty
 4. 验证：
 
 ```bash
-curl http://127.0.0.1:8080/api/health      # 应返回 {"ok":true}
+curl http://127.0.0.1:61225/api/health      # 应返回 {"ok":true}
 ```
 
-浏览器访问 `http://<VPS 公网 IP>:8080/`。若打不开，检查 VPS 防火墙 / 云服务商安全组是否放行 8080 端口。
+浏览器访问 `http://<VPS 公网 IP>:61225/`。若打不开，检查 VPS 防火墙 / 云服务商安全组是否放行 61225 端口。
 
 > 也可以把 `【让vps上的opencode自己安装本项目的提示词】.md` 里的话粘贴给 VPS 上的 opencode，让它按提示完成安装与自检。
 
@@ -88,7 +88,7 @@ curl http://127.0.0.1:8080/api/health      # 应返回 {"ok":true}
 
 ```bash
 sudo systemctl restart aniparty
-curl http://127.0.0.1:8080/api/health
+curl http://127.0.0.1:61225/api/health
 ```
 
 > VPS 上的 opencode 可以按用户要求执行 `systemctl restart aniparty`，但**不要**让它执行任何构建或安装命令。
@@ -102,6 +102,6 @@ curl http://127.0.0.1:8080/api/health
 
 ## 五、说明
 
-- 默认端口 `:8080`，可用 systemd 的 `Environment=AP_ADDR=:8080` 或 `-addr` 修改；要 80 / 443 或 HTTPS 请在前面加反向代理（本期未包含）。
+- 默认端口 `:61225`，可用 systemd 的 `Environment=AP_ADDR=:61225` 或 `-addr` 修改；要 80 / 443 或 HTTPS 请在前面加反向代理（本期未包含）。
 - `scripts/*.sh` 使用 LF 换行；如在 Windows 上手动编辑过，请确认没有变成 CRLF（`sed -i 's/\r$//' scripts/*.sh`）。
 - VPS 上运行 opencode 的用户需要能写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`，并能执行 `scripts/*.sh`、读取 aria2 配置里的 `rpc-secret`、使用 `ffmpeg` / `ffprobe` / `curl`。

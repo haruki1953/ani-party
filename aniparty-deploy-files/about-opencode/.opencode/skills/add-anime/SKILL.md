@@ -155,8 +155,8 @@ mv ap_public_data/library.json.tmp ap_public_data/library.json
 
 ```bash
 rm -rf "$TASK_DIR"                         # 删掉原始下载文件与临时文件
-curl -sS http://127.0.0.1:8080/api/library >/dev/null && echo LIBRARY_OK
-curl -sS -I "http://127.0.0.1:8080<成片的 url>" | head -n 5    # 应看到 200 与 Content-Type: video/mp4
+curl -sS http://127.0.0.1:61225/api/library >/dev/null && echo LIBRARY_OK
+curl -sS -I "http://127.0.0.1:61225<成片的 url>" | head -n 5    # 应看到 200 与 Content-Type: video/mp4
 ```
 
 最后用中文向用户汇报：哪部番、第几话、选的是哪个硬字幕资源（字幕组 / 标题 / 大小）、成片大小与时长、存放路径；如果过程有降级或失败，如实说明。

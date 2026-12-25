@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { sha256 } from 'js-sha256'
-import { ClapperboardIcon, KeyRoundIcon } from '@lucide/vue'
+import { ClapperboardIcon, KeyRoundIcon, MoonIcon, SunIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { theme, toggleTheme } from '@/lib/theme'
 
 const props = defineProps<{ hash: string }>()
 const emit = defineEmits<{ unlock: [] }>()
@@ -38,14 +39,25 @@ function submit() {
 </script>
 
 <template>
-  <div class="flex h-screen w-screen items-center justify-center bg-background text-foreground">
-    <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-2xl shadow-black/40">
+  <div class="relative flex h-screen w-screen items-center justify-center bg-background text-foreground">
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      class="absolute top-4 right-4"
+      :title="theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'"
+      @click="toggleTheme()"
+    >
+      <SunIcon v-if="theme === 'dark'" />
+      <MoonIcon v-else />
+    </Button>
+
+    <div class="w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-2xl shadow-black/10 dark:shadow-black/40">
       <div class="mb-5 flex items-center gap-2.5">
         <span class="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
           <ClapperboardIcon class="size-5" />
         </span>
         <div>
-          <h1 class="text-base leading-tight font-semibold">AniParty 阿ni派对</h1>
+          <h1 class="text-base leading-tight font-semibold">AniParty</h1>
           <p class="text-xs text-muted-foreground">请输入共享访问口令</p>
         </div>
       </div>

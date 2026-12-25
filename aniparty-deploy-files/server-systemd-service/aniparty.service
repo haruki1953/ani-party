@@ -9,7 +9,7 @@ Type=simple
 User=opencode
 Group=opencode
 WorkingDirectory=/home/opencode/aniparty1225
-Environment=AP_ADDR=:8080
+Environment=AP_ADDR=:61225
 ExecStart=/home/opencode/aniparty1225/aniparty-server
 Restart=always
 RestartSec=3

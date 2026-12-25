@@ -1,4 +1,4 @@
-# AniParty 阿ni派对 — 完整方案
+# AniParty — 完整方案
 
 > 状态：方案定稿（2026-12-25）；M0–M4 已实现（后端、前端、部署文件、构建脚本），M5 待 VPS 实测
 > 仓库：https://github.com/haruki1953/ani-party
@@ -286,7 +286,7 @@ aniparty-server-go/
 
 | 参数 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `-addr` | `AP_ADDR` | `:8080` | 监听地址 |
+| `-addr` | `AP_ADDR` | `:61225` | 监听地址 |
 | `-dir` | `AP_DIR` | `.`（当前工作目录） | 应用根目录，其下需有 `ap_public_dist`、`ap_public_data`、`ap_public_file`、`ap_data` |
 
 - 收到 `SIGINT` / `SIGTERM` 时优雅退出：停止接收新连接，向所有 WS 发关闭帧，关闭文件。
@@ -407,40 +407,44 @@ aniparty-server-go/
 ### 6.1 技术栈
 
 - Vue 3 + TypeScript + Vite + pnpm。
-- Tailwind CSS v4（`@tailwindcss/vite`）+ shadcn-vue，风格 **Nova**，默认深色主题（`<html class="dark">`），zinc 色系。
-- 状态管理：Pinia。图标：`@lucide/vue`（lucide 的新包名，shadcn-vue CLI 默认安装）。SHA-256：`js-sha256`（纯 JS，HTTP 非安全上下文也能用）。Toast：`vue-sonner`。shadcn-vue 生成的组件依赖 `reka-ui` 与 `cn` 包。
+- Tailwind CSS v4（`@tailwindcss/vite`）+ shadcn-vue，风格 **Nova**，zinc 色系；**支持明暗主题切换**（默认深色，`<html class="dark">`，选择存 `localStorage.ap_theme`，`index.html` 内联脚本在首屏渲染前应用避免闪烁）。
+- 状态管理：Pinia。图标：`@lucide/vue`（lucide 的新包名，shadcn-vue CLI 默认安装）。SHA-256：`js-sha256`（纯 JS，HTTP 非安全上下文也能用）。Toast：`vue-sonner`（需引入 `vue-sonner/style.css`，否则提示条会进入文档流把页面顶起来）。shadcn-vue 生成的组件依赖 `reka-ui` 与 `cn` 包。
+- 站点名称固定为 `AniParty`。
 - 不引入 vue-router：用 `?playlist=<id>&item=<id>` 查询参数 + `history.replaceState` 同步当前播放。
 - **禁止引用任何外部 CDN / 在线字体 / 外链图片**，全部资源本地打包。
 
 ### 6.2 构建配置
 
 - `vite.config.ts`：`build.outDir = '../aniparty-server-go/ap_public_dist'`，`emptyOutDir: true`；别名 `@ → src`。
-- 开发代理：`/api`、`/ws`（`ws: true`）、`/data`、`/file` → `http://127.0.0.1:8080`。
+- 开发代理：`/api`、`/ws`（`ws: true`）、`/data`、`/file` → `http://127.0.0.1:61225`。
 - `package.json` 脚本：`dev`、`build`（`vue-tsc -b && vite build`）、`type-check`（`vue-tsc -b`）。
-- `index.html` 包含访问口令配置（见 6.6）。
+- `index.html` 包含明暗主题初始化脚本与访问口令配置（见 6.6）。
 
 ### 6.3 页面布局（桌面端）
 
 ```
 ┌───────────────────────────────────────┬──────────────────────┐
-│ 顶栏：AniParty 阿ni派对   [番剧库]  当前番剧名  昵称 ✎ 连接状态│ 在线 3 人            │
-├───────────────────────────────────────┤ ● 小明 第3话 12:34 [同看] │
-│                                       │ ● 小红 第1话 05:12 [同看] │
-│           播放区 16:9（<video>）        │ ● 我   第3话 12:31      │
-│                                       ├──────────────────────┤
-│ 当前集标题                 [上一集][下一集]│ 聊天消息滚动区         │
-├───────────────────────────────────────┤ 小明 12:30                   │
-│ 左侧区域在「番剧库」与「播放页」间切换：    │ 哈哈哈哈                     │
-│  · 番剧库：播放列表卡片网格（封面、标题、   │ 小红 12:31                   │
-│    类型徽标、集数 / 曲目数）              │ 好看                         │
+│ 顶栏（只覆盖左半侧）：AniParty [番剧库]  │ 在线 3 人            │
+│        当前番剧名 刷新 主题 状态 昵称 ✎  │ ● 小明 第3话 12:34 [同看] │
+├───────────────────────────────────────┤ ● 小红 第1话 05:12 [同看] │
+│                                       │ ● 我   第3话 12:31      │
+│           播放区 16:9（<video>）        ├──────────────────────┤
+│                                       │ 聊天消息滚动区         │
+│ 当前集标题                 [上一集][下一集]│ 小明 12:30                   │
+├───────────────────────────────────────┤ 哈哈哈哈                     │
+│ 左侧区域在「番剧库」与「播放页」间切换：    │ 小红 12:31                   │
+│  · 番剧库：播放列表卡片网格（封面、标题、   │ 好看                         │
+│    类型徽标、集数 / 曲目数）              │                              │
 │  · 播放页（视频下方）：番剧信息（封面、简介、│                              │
 │    外链按钮）+ 选集 / 曲目列表            ├──────────────────────┤
 │                                       │ [输入框……        ] [发送] │
 └───────────────────────────────────────┴──────────────────────┘
 ```
 
-- 右侧聊天栏固定宽度约 380px、占满视口高度；左侧自适应并可滚动。
-- 左侧顶部视频区固定 16:9、黑底、原生 `<video controls>`；音乐 / MV 同样用 `<video>` 播放（`type` 为 `music` 时封面作 poster，画面可显示封面）。
+- **没有左右贯穿的顶栏**：顶栏只属于左侧主区域（显示器纵向空间宝贵）；右侧聊天栏固定宽度约 380px、**上下贯通占满整列高度**，上半是在线用户、下半是聊天室。
+- 左侧主区域自适应并可滚动；左侧顶部视频区固定 16:9、黑底、原生 `<video controls>`；音乐 / MV 同样用 `<video>` 播放（`type` 为 `music` 时封面作 poster）。
+- 聊天输入区只保留「输入框 + 发送按钮」一行，不放常驻快捷键提示小字（快捷键写在 placeholder 里）；字数接近上限时才在输入框上方浮出计数。
+- 顶栏按钮：番剧库、刷新番剧数据、明暗主题切换、连接状态、昵称（点击改名）。
 - 选集列表：显示「第N话 标题 / 时长」，当前项高亮，点击切集。
 - 信息区：标题、原标题、简介、`links` 渲染为外链按钮（新标签打开）。
 - 番剧库卡片：封面、标题、类型徽标（动画 / 音乐 / MV）、集数或曲目数。
@@ -450,12 +454,12 @@ aniparty-server-go/
 
 ```
 aniparty-ui-vue3/
-├─ index.html                 # 访问口令 hash 配置
+├─ index.html                 # 明暗主题初始化脚本、访问口令 hash 配置
 ├─ vite.config.ts / components.json / tsconfig.json / package.json
 └─ src/
-   ├─ main.ts / App.vue / style.css
+   ├─ main.ts / App.vue / MainApp.vue / style.css
    ├─ types.ts                # 与 library.json / WS 协议对应的 TS 类型
-   ├─ lib/                    # utils(cn)、时间格式化、uuid、sha256 封装
+   ├─ lib/                    # utils(cn)、format.ts、identity.ts、theme.ts（明暗主题）、notify.ts（提示音/桌面通知/未读标题）
    ├─ stores/                 # user.ts（身份/昵称）、library.ts、chat.ts（chat 与 presence）、player.ts
    ├─ composables/            # useSocket.ts（连接 / 重连 / 消息分发）
    ├─ components/
@@ -492,10 +496,22 @@ aniparty-ui-vue3/
 
 **聊天**
 
-- 消息项：昵称（按 `userId` 哈希取一个固定的色相上色）、`HH:mm` 时间、正文（`whitespace-pre-wrap break-words`，只支持纯文本，**禁止 `v-html`**）。
+- 消息项：昵称（按 `userId` 哈希取一个固定的色相，明暗主题下自动调整明度）、`HH:mm` 时间、正文（`whitespace-pre-wrap break-words`，只支持纯文本，**禁止 `v-html`**）。
 - 新消息到达时若滚动条接近底部则自动滚到底；否则显示「有新消息 ↓」按钮。
-- 输入框：自动增高的 textarea，Enter 发送、Shift+Enter 换行；按 Unicode 字符计 500 上限并显示计数；离线或空内容时禁用发送。
-- 自己的消息靠右或不同底色区分。
+- 输入框：自动增高的 textarea，Enter 发送、Shift+Enter 换行；按 Unicode 字符计 500 上限（接近上限时才在输入框上方浮出计数）；离线或空内容时禁用发送。
+- 自己的消息用不同底色区分。
+
+**新消息提醒（`src/lib/notify.ts`）**
+
+- **提示音**：收到别人的新聊天消息时用 Web Audio 实时合成两声柔和的短音（E6 → A6，不需要音频文件）；首次点击 / 按键时解锁 AudioContext；短时间多条消息只响一次。聊天室标题栏有静音开关（存 `localStorage.ap_sound`）。
+- **系统通知**：页面不可见（切到别的标签页 / 最小化）或窗口未聚焦时，若浏览器已授予 Notification 权限且用户开启桌面通知，弹出 `new Notification(...)`（标题为「昵称 在聊天室发言」，正文为消息内容，点击回到页面）。聊天室标题栏有铃铛开关，首次点击时调用 `Notification.requestPermission()`（需要安全上下文：HTTPS 或 localhost，纯 HTTP 的局域网 IP 下浏览器不支持）；偏好存 `localStorage.ap_notify`。
+- **标题未读提示**：未在浏览期间收到消息时，`document.title` 变为 `(N) 新消息 · AniParty`；回到页面（`focus` / `visibilitychange`）后清除未读并恢复为 `AniParty`。
+- 自己发的消息（服务端广播回来的）不触发提示音 / 通知 / 未读。
+
+**明暗主题**
+
+- 默认深色；顶栏（以及访问口令页右上角）的太阳 / 月亮按钮切换；切换时同步 `html.dark`、`color-scheme`，选择存 `localStorage.ap_theme`。
+- `index.html` 内联脚本在首屏渲染前读取并应用主题，避免闪烁；所有颜色走 shadcn-vue 的 CSS 变量。
 
 **WebSocket 与重连**
 
@@ -612,7 +628,7 @@ ffmpeg -y -i tmp/cover_src.jpg -vf "scale=320:-2" -q:v 6 "cover-<时间戳>.jpg"
 8. 把成片按规则重命名放入番剧目录（先放入临时名再 `mv` 到最终名，避免暴露半成品）。
 9. 原子更新 `library.json`（临时文件 + `mv`）：不存在则新建 playlist（含 `bgmId`、`status`、`airWeekday`、`totalEpisodes` 等），存在则追加 item。
 10. 删除 `tmp/<itemId>/` 原始文件与临时文件。
-11. 验证：`curl -s http://127.0.0.1:8080/api/library` 能看到新条目；对视频 URL 发 `HEAD` 请求确认 200 / 206。最后用中文向用户汇报（下了哪一集、多大、时长、放在哪）。
+11. 验证：`curl -s http://127.0.0.1:61225/api/library` 能看到新条目；对视频 URL 发 `HEAD` 请求确认 200 / 206。最后用中文向用户汇报（下了哪一集、多大、时长、放在哪）。
 
 ### 7.7 工作流二：跟进番剧更新（skill `update-anime`）
 
@@ -671,7 +687,7 @@ ffmpeg -y -i tmp/cover_src.jpg -vf "scale=320:-2" -q:v 6 "cover-<时间戳>.jpg"
    systemctl daemon-reload
    systemctl enable --now aniparty
    ```
-4. 验证：`curl http://127.0.0.1:8080/api/health` 返回 `{"ok":true}`，浏览器访问 `http://<vps>:8080/`。
+4. 验证：`curl http://127.0.0.1:61225/api/health` 返回 `{"ok":true}`，浏览器访问 `http://<vps>:61225/`。
 
 `aniparty.service` 示例（用户按实际填写，opencode 与 aniparty 服务建议用同一个 Linux 用户，避免 AI 写数据时的权限问题）：
 
@@ -686,7 +702,7 @@ Type=simple
 User=opencode
 Group=opencode
 WorkingDirectory=/home/opencode/aniparty1225
-Environment=AP_ADDR=:8080
+Environment=AP_ADDR=:61225
 ExecStart=/home/opencode/aniparty1225/aniparty-server
 Restart=always
 RestartSec=3
@@ -696,7 +712,7 @@ NoNewPrivileges=true
 WantedBy=multi-user.target
 ```
 
-- 端口默认 8080；若要 80 / 443 可在前面放反向代理（本期不含 HTTPS 配置）。
+- 端口默认 61225；若要 80 / 443 可在前面放反向代理（本期不含 HTTPS 配置）。
 - 更新部署：i3 构建新 release → 上传覆盖程序文件 → `systemctl restart aniparty`（AI 可执行重启，不涉及构建）。
 
 ### 8.3 让 VPS 上的 opencode 自己安装

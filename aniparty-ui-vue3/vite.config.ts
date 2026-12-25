@@ -13,10 +13,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': { target: 'http://127.0.0.1:8080', changeOrigin: false },
-      '/ws': { target: 'http://127.0.0.1:8080', ws: true, changeOrigin: false },
-      '/data': { target: 'http://127.0.0.1:8080', changeOrigin: false },
-      '/file': { target: 'http://127.0.0.1:8080', changeOrigin: false },
+      '/api': { target: 'http://127.0.0.1:61225', changeOrigin: false },
+      '/ws': { target: 'http://127.0.0.1:61225', ws: true, changeOrigin: false },
+      '/data': { target: 'http://127.0.0.1:61225', changeOrigin: false },
+      '/file': { target: 'http://127.0.0.1:61225', changeOrigin: false },
     },
   },
   build: {

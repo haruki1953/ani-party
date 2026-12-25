@@ -4,7 +4,7 @@
 
 ---
 
-请帮我在这台 VPS 上安装并初始化 **AniParty 阿ni派对** 项目。
+请帮我在这台 VPS 上安装并初始化 **AniParty** 项目。
 
 项目文件已经上传到 `<应用目录>`，里面应该有：
 
@@ -25,9 +25,9 @@
    - 复制 `server-systemd-service/aniparty.service`（若目录里没有，就按 `AGENTS.md` 中的示例）到 `/etc/systemd/system/aniparty.service`；
    - 把里面的 `User`、`Group`、`WorkingDirectory`、`ExecStart` 改成这台机器上实际的用户与本项目目录（建议就用当前运行 opencode 的用户）；
    - 执行 `sudo systemctl daemon-reload && sudo systemctl enable --now aniparty`，再用 `systemctl status aniparty` 确认已启动。
-5. 用 `curl http://127.0.0.1:8080/api/health` 验证服务返回 `{"ok":true}`。
-   若机器开了防火墙，请检查 8080 端口是否放行；如果需要改动防火墙或安全组，把建议命令告诉我，不要擅自改。
-6. 完成后用中文告诉我：项目目录、访问地址（`http://<公网IP>:8080/`）、服务状态、在线人数/聊天是否正常，以及有没有需要我手动处理的问题。
+5. 用 `curl http://127.0.0.1:61225/api/health` 验证服务返回 `{"ok":true}`。
+   若机器开了防火墙，请检查 61225 端口是否放行；如果需要改动防火墙或安全组，把建议命令告诉我，不要擅自改。
+6. 完成后用中文告诉我：项目目录、访问地址（`http://<公网IP>:61225/`）、服务状态、在线人数/聊天是否正常，以及有没有需要我手动处理的问题。
 
 **硬性要求**：
 

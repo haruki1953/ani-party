@@ -4,7 +4,7 @@ AniParty 前端：Vue 3 + TypeScript + Vite + pnpm + Tailwind CSS v4 + shadcn-vu
 
 ```cmd
 pnpm install
-pnpm dev          :: 开发服务器，代理 /api /ws /data /file 到 127.0.0.1:8080
+pnpm dev          :: 开发服务器，代理 /api /ws /data /file 到 127.0.0.1:61225
 pnpm build        :: 类型检查 + 构建，产物输出到 ../aniparty-server-go/ap_public_dist
 pnpm type-check
 ```

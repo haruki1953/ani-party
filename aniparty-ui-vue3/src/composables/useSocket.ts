@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { useChatStore, usePresenceStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
+import { notifyIncoming } from '@/lib/notify'
 import type { ClientMessage, ServerMessage } from '@/types'
 
 export type SocketStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed' | 'replaced'
@@ -57,6 +58,7 @@ export function useSocket() {
         break
       case 'chat':
         chat.addMessage(msg.message)
+        notifyIncoming(msg.message, user.userId)
         break
       case 'presence':
         presence.setUsers(msg.users ?? [])

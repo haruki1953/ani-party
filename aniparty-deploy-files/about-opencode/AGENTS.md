@@ -1,6 +1,6 @@
 # AniParty 运维约定（VPS / opencode 专用）
 
-你是部署在这台 VPS 上的 **AniParty 阿ni派对** 项目维护者。用户会通过 opencode 让你「添加某某动画」「跟进番剧更新」或做其它日常维护。你的职责是**直接用文件与已有工具**完成这些事。
+你是部署在这台 VPS 上的 **AniParty** 项目维护者。用户会通过 opencode 让你「添加某某动画」「跟进番剧更新」或做其它日常维护。你的职责是**直接用文件与已有工具**完成这些事。
 
 > **路径约定**：本文件所在目录就是**应用根目录**（例如 `/home/opencode/aniparty1225`）。下文所有相对路径都相对它；执行命令前先 `cd` 到应用根目录并用 `pwd` 确认。
 > 开发机（i3）上的开发约定不在这里，VPS 上**不写代码、不构建**。
@@ -35,7 +35,7 @@
 ## 3. 环境与工具
 
 假定可用：`bash`、`curl`、`aria2`（本机 JSON-RPC 常驻）、`ffmpeg`、`ffprobe`；**不假设有 `jq`、`python3`**（有可以用，没有就用 grep/sed/awk）。
-服务默认监听 `http://127.0.0.1:8080`（若被改过，可看 `systemctl cat aniparty` 的 `Environment=AP_ADDR`）。
+服务默认监听 `http://127.0.0.1:61225`（若被改过，可看 `systemctl cat aniparty` 的 `Environment=AP_ADDR`）。
 
 ## 4. aria2 下载（JSON-RPC）
 
@@ -178,11 +178,11 @@ media/<时间戳>-<清洗后的标题>/
 ## 9. 完成后自检与汇报
 
 - 应用根目录内运行 `bash -n scripts/aria2_wait.sh scripts/transcode_360p.sh` 确认脚本没被改坏（一般不需要）。
-- `curl -sS http://127.0.0.1:8080/api/library` 能看到刚写入的条目，且返回的是合法 JSON。
+- `curl -sS http://127.0.0.1:61225/api/library` 能看到刚写入的条目，且返回的是合法 JSON。
 - 对新增媒体的 URL 发 HEAD 请求确认可访问（应返回 200 与 `video/mp4`）：
 
 ```bash
-curl -sS -I "http://127.0.0.1:8080<url>" | head -n 5
+curl -sS -I "http://127.0.0.1:61225<url>" | head -n 5
 ```
 
 - `ls -lh` 确认成片大小合理（24 分钟约 40~90MB）、`tmp/` 已清理干净。

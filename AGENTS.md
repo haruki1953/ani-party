@@ -1,4 +1,4 @@
-# AniParty 阿ni派对 — 项目开发约定
+# AniParty — 项目开发约定
 
 > 跨项目的环境约定（双机分工、Syncthing、git 规则等）见全局 `AGENTS.md`。
 > 本文件只写 AniParty 项目专属内容。
@@ -39,7 +39,7 @@ ani-party/
 
 ```cmd
 pnpm install
-pnpm dev          :: 开发服务器（代理到 127.0.0.1:8080）
+pnpm dev          :: 开发服务器（代理到 127.0.0.1:61225）
 pnpm build        :: vue-tsc -b && vite build，输出到 ../aniparty-server-go/ap_public_dist
 pnpm type-check   :: vue-tsc -b
 ```
@@ -47,7 +47,7 @@ pnpm type-check   :: vue-tsc -b
 ### 后端（在 `aniparty-server-go/` 下）
 
 ```cmd
-go run .                 :: 默认 -addr :8080 -dir .（当前目录即应用根目录）
+go run .                 :: 默认 -addr :61225 -dir .（当前目录即应用根目录）
 go vet ./...
 go test ./...
 ```
@@ -75,6 +75,9 @@ set https_proxy=http://192.168.2.110:10811
 
 - **VPS 永不构建、永不装依赖**：Go 二进制（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0` 交叉编译）和前端 `dist` 都只在 i3 构建后上传。VPS 上只允许 AI 改 `ap_public_data/library.json`、放 `ap_public_file/media/` 文件、用 `tmp/`。
 - **协议 / 数据结构变更**：必须同时改 Go 实现、前端 TS 类型（`aniparty-ui-vue3/src/types.ts`）和 `docs/plan/README.md`（必要时同步 `aniparty-deploy-files/about-opencode/` 里的约定）。
+- **端口与站点名**：后端默认端口 `61225`（`-addr` / `AP_ADDR` 可改，Vite 代理、systemd、部署文档都写的是 61225）；站点名固定 `AniParty`，不要写成其他中文别名。
+- **明暗主题**：默认深色，`index.html` 内联脚本在首屏前应用 `localStorage.ap_theme`；切换逻辑在 `src/lib/theme.ts`。写样式用 shadcn 语义色变量，亮色下另需调整的颜色加 `dark:` 变体。
+- **新消息提醒**：逻辑在 `src/lib/notify.ts`（Web Audio 提示音、系统通知、标题未读）；`main.ts` 必须保留 `import 'vue-sonner/style.css'`，否则 toast 会掉进文档流把页面顶起来。
 - **生成物不手改、不提交**：`aniparty-server-go/ap_public_dist/` 是构建产物；`ap_data/chat.jsonl`、媒体文件、`release/` 不提交。
 - **前端不引用任何外部 CDN / 在线字体 / 外链图片**，全部本地打包。
 - **纯文本渲染**：聊天内容禁止 `v-html`，只用文本插值。

@@ -1,4 +1,4 @@
-# AniParty 阿ni派对
+# AniParty
 
 一个自托管的「一起看」网页应用：主要用于一起看动画，偶尔当歌单播放音乐 / MV。
 全局单聊天室 + 实时在线列表与观看进度，点「同看」即可跳到对方进度，但不强制同步播放。
@@ -33,11 +33,11 @@ pnpm build          :: 构建产物输出到 ../aniparty-server-go/ap_public_dis
 :: 后端（在 aniparty-server-go/ 下，需先在同一个 cmd 会话设置代理）
 set http_proxy=http://192.168.2.110:10811
 set https_proxy=http://192.168.2.110:10811
-go run .            :: 启动后访问 http://localhost:8080
+go run .            :: 启动后访问 http://localhost:61225
 go test ./...
 ```
 
-前端热更新开发：先在 `aniparty-server-go/` 里 `go run .`，再在 `aniparty-ui-vue3/` 里 `pnpm dev`，访问 Vite 输出的地址（已代理 `/api`、`/ws`、`/data`、`/file` 到 `127.0.0.1:8080`）。
+前端热更新开发：先在 `aniparty-server-go/` 里 `go run .`，再在 `aniparty-ui-vue3/` 里 `pnpm dev`，访问 Vite 输出的地址（已代理 `/api`、`/ws`、`/data`、`/file` 到 `127.0.0.1:61225`）。
 
 ### 访问口令（可选，纯前端）
 

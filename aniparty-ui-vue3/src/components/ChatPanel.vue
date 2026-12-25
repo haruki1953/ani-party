@@ -1,13 +1,28 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { ArrowDownIcon, MessageCircleIcon, SendIcon } from '@lucide/vue'
+import {
+  ArrowDownIcon,
+  BellIcon,
+  BellOffIcon,
+  MessageCircleIcon,
+  SendIcon,
+  Volume2Icon,
+  VolumeXIcon,
+} from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useChatStore } from '@/stores/chat'
 import { useUserStore } from '@/stores/user'
 import { useSocket } from '@/composables/useSocket'
-import { formatClock, runeLength, userColorStyle } from '@/lib/format'
+import { formatClock, runeLength, userHueStyle } from '@/lib/format'
+import {
+  desktopNotifyEnabled,
+  setDesktopNotifyEnabled,
+  setSoundEnabled,
+  soundEnabled,
+  unlockAudio,
+} from '@/lib/notify'
 
 const MAX_CHAT_RUNES = 500
 
@@ -24,6 +39,46 @@ const draftText = computed(() => String(draft.value))
 const runeCount = computed(() => runeLength(draftText.value))
 const tooLong = computed(() => runeCount.value > MAX_CHAT_RUNES)
 const canSend = computed(() => connected.value && draftText.value.trim().length > 0 && !tooLong.value)
+
+// 提示音 / 桌面通知按钮状态
+const soundTitle = computed(() => (soundEnabled.value ? '提示音：开（点击静音）' : '提示音：关（点击开启）'))
+const notifySupported = computed(() => typeof Notification !== 'undefined')
+const notifyActive = computed(
+  () => desktopNotifyEnabled.value && notifySupported.value && Notification.permission === 'granted',
+)
+const notifyTitle = computed(() => {
+  if (!notifySupported.value) return '当前环境不支持桌面通知（需要 HTTPS 或 localhost）'
+  if (Notification.permission === 'denied') return '桌面通知权限已被浏览器拒绝'
+  return notifyActive.value ? '桌面通知：开（点击关闭）' : '桌面通知：关（点击开启）'
+})
+
+function toggleSound() {
+  setSoundEnabled(!soundEnabled.value)
+  if (soundEnabled.value) unlockAudio()
+}
+
+async function toggleNotify() {
+  if (typeof Notification === 'undefined') {
+    toast.info('当前环境不支持桌面通知（需要 HTTPS 或 localhost）')
+    return
+  }
+  if (Notification.permission === 'denied') {
+    toast.info('浏览器已拒绝通知权限，请在站点设置中允许')
+    return
+  }
+  if (Notification.permission === 'default') {
+    const permission = await Notification.requestPermission()
+    if (permission === 'granted') {
+      setDesktopNotifyEnabled(true)
+      toast.success('已开启桌面通知')
+    } else if (permission === 'denied') {
+      toast.info('通知权限被拒绝，可在浏览器站点设置中重新允许')
+    }
+    return
+  }
+  setDesktopNotifyEnabled(!desktopNotifyEnabled.value)
+  toast.success(desktopNotifyEnabled.value ? '已开启桌面通知' : '已关闭桌面通知')
+}
 
 function scrollToBottom() {
   const el = scrollEl.value
@@ -74,12 +129,21 @@ function onKeydown(e: KeyboardEvent) {
 
 <template>
   <section class="flex min-h-0 flex-1 flex-col">
-    <header class="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
+    <header class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
       <span class="flex items-center gap-2 text-sm font-medium">
         <MessageCircleIcon class="size-4 text-muted-foreground" />
         聊天室
       </span>
-      <span class="text-[11px] text-muted-foreground">所有人共用 · 只追加不删改</span>
+      <div class="flex items-center gap-0.5">
+        <Button variant="ghost" size="icon-xs" :title="soundTitle" @click="toggleSound">
+          <Volume2Icon v-if="soundEnabled" />
+          <VolumeXIcon v-else />
+        </Button>
+        <Button variant="ghost" size="icon-xs" :title="notifyTitle" @click="toggleNotify">
+          <BellIcon v-if="notifyActive" />
+          <BellOffIcon v-else />
+        </Button>
+      </div>
     </header>
 
     <div class="relative min-h-0 flex-1">
@@ -96,7 +160,7 @@ function onKeydown(e: KeyboardEvent) {
             :class="m.userId === user.userId ? 'bg-secondary/60' : 'hover:bg-muted/40'"
           >
             <div class="mb-0.5 flex items-baseline gap-2">
-              <span class="truncate text-xs font-semibold" :style="userColorStyle(m.userId)">
+              <span class="user-name truncate text-xs font-semibold" :style="userHueStyle(m.userId)">
                 {{ m.name }}<span v-if="m.userId === user.userId" class="ml-1 font-normal text-muted-foreground">（我）</span>
               </span>
               <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">{{ formatClock(m.ts) }}</span>
@@ -117,8 +181,15 @@ function onKeydown(e: KeyboardEvent) {
       </button>
     </div>
 
-    <footer class="shrink-0 border-t border-border p-3">
-      <div v-if="!connected" class="mb-2 text-xs text-amber-400">
+    <footer class="relative shrink-0 border-t border-border p-3">
+      <span
+        v-if="runeCount > 400"
+        class="pointer-events-none absolute -top-6 right-2 rounded bg-popover px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground shadow"
+        :class="tooLong ? 'text-destructive' : ''"
+      >
+        {{ runeCount }} / {{ MAX_CHAT_RUNES }}
+      </span>
+      <div v-if="!connected" class="mb-2 text-xs text-amber-600 dark:text-amber-400">
         {{
           status === 'replaced'
             ? '你已在其他标签页打开了 AniParty，本页只能查看，不能发言或同步进度'
@@ -139,10 +210,6 @@ function onKeydown(e: KeyboardEvent) {
         <Button size="icon" :disabled="!canSend" title="发送" @click="sendMessage">
           <SendIcon />
         </Button>
-      </div>
-      <div class="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
-        <span>Enter 发送 · Shift+Enter 换行</span>
-        <span v-if="draftText.length > 0" :class="tooLong ? 'text-destructive' : ''">{{ runeCount }} / {{ MAX_CHAT_RUNES }}</span>
       </div>
     </footer>
   </section>

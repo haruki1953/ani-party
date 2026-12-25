@@ -25,9 +25,9 @@ export function hueFromString(input: string): number {
   return hash % 360
 }
 
-/** 昵称文字颜色 */
-export function userColorStyle(userId: string): { color: string } {
-  return { color: `hsl(${hueFromString(userId)} 70% 72%)` }
+/** 聊天昵称色相（CSS 变量 --user-hue），具体明暗由 style.css 里的 .user-name 规则决定 */
+export function userHueStyle(userId: string): Record<string, string> {
+  return { '--user-hue': String(hueFromString(userId)) }
 }
 
 /** 首字母圆形底色 / 文字色 */

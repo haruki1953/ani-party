@@ -82,7 +82,7 @@ function openPlaylist(pl: Playlist) {
         v-for="pl in library.playlists"
         :key="pl.id"
         type="button"
-        class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-all hover:border-primary/40 hover:shadow-lg hover:shadow-black/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-all hover:border-primary/40 hover:shadow-lg hover:shadow-black/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:shadow-black/30"
         :title="pl.title"
         @click="openPlaylist(pl)"
       >
