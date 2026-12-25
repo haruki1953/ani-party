@@ -51,7 +51,7 @@ scp release/aniparty-server release/AGENTS.md user@vps:~/aniparty1225/
 scp -r release/ap_public_dist release/.opencode release/scripts user@vps:~/aniparty1225/
 ```
 
-2. 在 VPS 上准备目录与权限，并放入初始 `library.json`（可从仓库的 `aniparty-server-go/ap_public_data/library.json` 上传）：
+2. 在 VPS 上准备目录与权限，并放入初始 `library.json`（用空播放列表模板，不要带本地预览数据）：
 
 ```bash
 cd ~/aniparty1225
@@ -103,5 +103,8 @@ curl http://127.0.0.1:61225/api/health
 ## 五、说明
 
 - 默认端口 `:61225`，可用 systemd 的 `Environment=AP_ADDR=:61225` 或 `-addr` 修改；要 80 / 443 或 HTTPS 请在前面加反向代理（本期未包含）。
+- **建议生产环境套 HTTPS**（如 Caddy / Nginx 反代到 `127.0.0.1:61225`）：浏览器的「桌面通知」与「本地视频缓存（File System Access API）」都要求安全上下文（HTTPS 或 localhost），纯 HTTP 的公网 IP 下这两项不可用（本地缓存按钮会自动隐藏）。
+- 查看服务日志：`sudo journalctl -u aniparty -f`。排查连通性可先 `curl http://127.0.0.1:61225/api/health`，再确认云服务商安全组 / 防火墙已放行 61225。
+- 首次部署的 `library.json` 用空播放列表模板即可（`{"version":1,"updatedAt":"...","playlists":[]}`）；仓库里的 `library.json` 可能带本地预览数据（媒体文件不入库），不要直接照搬到 VPS。
 - `scripts/*.sh` 使用 LF 换行；如在 Windows 上手动编辑过，请确认没有变成 CRLF（`sed -i 's/\r$//' scripts/*.sh`）。
 - VPS 上运行 opencode 的用户需要能写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`，并能执行 `scripts/*.sh`、读取 aria2 配置里的 `rpc-secret`、使用 `ffmpeg` / `ffprobe` / `curl`。

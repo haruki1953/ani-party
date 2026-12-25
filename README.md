@@ -7,6 +7,17 @@
 - 番剧数据与媒体文件放在公开目录里，由部署在 VPS 上的 AI（opencode）直接维护；后端不提供管理接口。
 - 完整设计方案（架构、数据规范、HTTP / WebSocket 协议、AI 维护流程、部署）见 [`docs/plan/README.md`](docs/plan/README.md)。
 
+## 功能
+
+- **番剧库 / 播放**：播放列表卡片网格；播放页为视频 + 番剧信息 + 选集 / 曲目列表；原生 `<video>` 播放 mp4（服务端支持 Range 拖动），上一集 / 下一集，音乐 / MV 同样可播。
+- **全局聊天**：所有人共用一个聊天室；消息由服务端生成 id 与时间，追加写入 `ap_data/chat.jsonl` 并持久化；新连接补发最近 200 条；支持改名、限流、多标签页顶号只读。
+- **在线用户与「同看」**：显示每个人正在看什么、看到哪了（进度条 + 时间），点「同看」跳到对方进度，之后各看各的。
+- **新消息提醒**：Web Audio 合成提示音、系统通知（需 HTTPS / localhost 且授权）、标签页标题未读提示；聊天室右上角可开关静音 / 通知。
+- **明暗主题**：顶栏太阳 / 月亮按钮切换，默认深色，选择记在 `localStorage`。
+- **纯前端设置**（顶栏齿轮）：进入播放列表是否立即播放（关闭后未点播放不加载视频，省流量）、播放内容列宽度、播完行为（暂停 / 单集循环 / 自动下一集 / 列表循环 / 随机播放）；只影响当前浏览器。
+- **本地视频缓存**：Chrome / Edge 的 File System Access API，把视频下载到自选本地目录（`media/番剧目录/文件名`）；播放时命中缓存直接播放本地文件，不占服务器流量。需要 HTTPS 或 localhost。
+- **可选访问口令**：纯前端 `index.html` 里的 SHA-256 门帘，不是安全机制。
+
 ## 目录结构
 
 ```
@@ -33,11 +44,17 @@ pnpm build          :: 构建产物输出到 ../aniparty-server-go/ap_public_dis
 :: 后端（在 aniparty-server-go/ 下，需先在同一个 cmd 会话设置代理）
 set http_proxy=http://192.168.2.110:10811
 set https_proxy=http://192.168.2.110:10811
-go run .            :: 启动后访问 http://localhost:61225
+go run .            :: 默认监听 :61225，本机访问 http://localhost:61225
 go test ./...
 ```
 
-前端热更新开发：先在 `aniparty-server-go/` 里 `go run .`，再在 `aniparty-ui-vue3/` 里 `pnpm dev`，访问 Vite 输出的地址（已代理 `/api`、`/ws`、`/data`、`/file` 到 `127.0.0.1:61225`）。
+- 只改前端时重新 `pnpm build` 即可，Go 服务实时读盘不用重启，浏览器刷新生效。
+- 速龙预览：服务监听所有网卡，直接访问 `http://192.168.2.146:61225/`；想测两个用户用「普通窗口 + 无痕窗口」。
+- 前端热更新开发：先在 `aniparty-server-go/` 里 `go run .`，再在 `aniparty-ui-vue3/` 里 `pnpm dev`，访问 Vite 输出的地址（已代理 `/api`、`/ws`、`/data`、`/file` 到 `127.0.0.1:61225`）。
+
+### 环境限制
+
+- **系统通知**与**本地视频缓存**（`showDirectoryPicker`）都要求安全上下文：HTTPS 或 `localhost`。用局域网 IP 的 HTTP 地址预览时这两项不可用（本地缓存按钮会自动隐藏）；临时测试可在 Chrome 打开 `chrome://flags/#unsafely-treat-insecure-origin-as-secure` 把地址加白并重启浏览器。
 
 ### 访问口令（可选，纯前端）
 
@@ -46,3 +63,5 @@ go test ./...
 ## 生产部署（i3 构建 → VPS 只运行）
 
 VPS 上**永不构建、永不装依赖**。在 i3 上执行 `scripts\build-release.ps1` 生成 `release/`，上传到 VPS 的应用目录（如 `aniparty1225/`），按 `aniparty-deploy-files/README.md` 首次部署或更新。
+
+`aniparty-server-go/ap_public_data/library.json` 可能带有本地预览用的未提交修改（如从桌面加入的原档视频），属于本地数据，**不要随代码提交**；首次部署 VPS 用空库模板即可。
