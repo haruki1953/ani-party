@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { sha256 } from 'js-sha256'
 import { ClapperboardIcon, KeyRoundIcon, MoonIcon, SunIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { theme, toggleTheme } from '@/lib/theme'
 
-const props = defineProps<{ hash: string }>()
+const props = defineProps<{ hash: string; note?: string }>()
 const emit = defineEmits<{ unlock: [] }>()
+
+const noteText = computed(() => (props.note ?? '').trim())
 
 const password = ref<string | number>('')
 const error = ref('')
@@ -76,8 +78,11 @@ function submit() {
           进入
         </Button>
       </form>
-      <p class="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground/70">
-        访问口令仅在前端校验，仅用于挡住随手访问的访客。
+      <p
+        v-if="noteText"
+        class="mt-4 text-center text-[11px] leading-relaxed break-words whitespace-pre-line text-muted-foreground/70"
+      >
+        {{ noteText }}
       </p>
     </div>
   </div>

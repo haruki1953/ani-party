@@ -96,7 +96,8 @@ curl http://127.0.0.1:61225/api/health
 ## 四、前端访问口令（可选）
 
 - 在 `aniparty-ui-vue3/index.html` 里设置 `window.__AP_ACCESS_HASH__` 为口令的 SHA-256（小写十六进制），构建时写入产物；或在构建发布包时用 `-AccessHash <hash>` 注入到 `release/ap_public_dist/index.html`。
-- 留空 `""` 即关闭。
+- 同文件的 `window.__AP_ACCESS_NOTE__` 是口令页底部显示的一句话（纯文本、可换行，一般写管理员联系方式，留空不显示）；构建发布包时可用 `-AccessNote "<提示语>"` 注入。
+- 口令留空 `""` 即关闭。
 - 直接修改 VPS 上 `ap_public_dist/index.html` 也能临时生效，但**下次部署前端时会被覆盖**。改完 `library.json` 里的数据不会影响它。
 - 再次强调：这是纯前端门帘，不是安全机制，后端接口仍然公开可访问。
 

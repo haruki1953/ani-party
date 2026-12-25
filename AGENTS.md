@@ -123,7 +123,7 @@ set https_proxy=http://192.168.2.110:10811
   - `src/style.css` 顶部的 `@custom-variant data-checked / data-unchecked / data-horizontal / data-vertical` 不能删：reka-ui 输出的是 `data-state` / `data-orientation`，缺少它们时 Switch、RadioGroup、Slider、ScrollBar 的选中 / 方向样式不生效（开关看起来点不动、单选圆点不填充）。
 - **生成物不手改、不提交**：`aniparty-server-go/ap_public_dist/` 是构建产物；`ap_data/chat.jsonl`、`ap_public_file/media/` 下的媒体文件、`release/` 不提交。
 - **前端不引用任何外部 CDN / 在线字体 / 外链图片**，全部资源本地打包；聊天内容禁止 `v-html`，只用文本插值。
-- **前端访问口令**：`window.__AP_ACCESS_HASH__` 定义在 `aniparty-ui-vue3/index.html`，构建后原样保留在 `ap_public_dist/index.html`；发布脚本可用 `-AccessHash` 注入。仅前端门帘，不是安全机制。
+- **前端访问口令**：`window.__AP_ACCESS_HASH__`（口令 SHA-256）与 `window.__AP_ACCESS_NOTE__`（口令页底部一句话，纯文本可换行、留空不显示，一般写管理员联系方式）都定义在 `aniparty-ui-vue3/index.html`，构建后原样保留在 `ap_public_dist/index.html`；发布脚本可用 `-AccessHash` / `-AccessNote` 注入。仅前端门帘，不是安全机制。
 - **Syncthing 提示**：工作区同步忽略了 `*.mp4` 等大媒体，`ap_public_file/media/` 下的视频不会同步到速龙（`library.json`、svg 封面等文本会同步）；速龙通过浏览器访问 i3 的服务预览即可。
 - 注释、文档、提交信息用中文；代码标识符、命令、路径保持原样。
 

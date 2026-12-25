@@ -59,7 +59,7 @@ go test ./...
 
 ### 访问口令（可选，纯前端）
 
-`aniparty-ui-vue3/index.html` 里的 `window.__AP_ACCESS_HASH__` 为空表示不启用；填入口令的 SHA-256（小写十六进制）后，访问页面需先输入口令。注意这只是前端门帘，不是安全机制。构建发布包时可用 `-AccessHash <hash>` 注入。
+`aniparty-ui-vue3/index.html` 里有两个内联配置：`window.__AP_ACCESS_HASH__`（口令的 SHA-256，小写十六进制；留空表示不启用，填了之后访问页面需先输入口令）和 `window.__AP_ACCESS_NOTE__`（口令页底部显示的一句话，纯文本可换行；留空不显示；一般写管理员联系方式）。注意口令只是前端门帘，不是安全机制。构建发布包时可用 `-AccessHash <hash>` 与 `-AccessNote "<提示语>"` 注入。
 
 ## 生产部署（i3 构建 → VPS 只运行）
 

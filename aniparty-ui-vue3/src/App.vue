@@ -18,9 +18,12 @@ function isUnlocked(): boolean {
 }
 
 const unlocked = ref(isUnlocked())
+
+// 口令页底部的一句话（管理员联系方式等），同样在 index.html 的 window.__AP_ACCESS_NOTE__ 里修改
+const accessNote = String(window.__AP_ACCESS_NOTE__ ?? '').trim()
 </script>
 
 <template>
-  <AccessGate v-if="!unlocked" :hash="accessHash" @unlock="unlocked = true" />
+  <AccessGate v-if="!unlocked" :hash="accessHash" :note="accessNote" @unlock="unlocked = true" />
   <MainApp v-else />
 </template>

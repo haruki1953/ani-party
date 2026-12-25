@@ -80,6 +80,8 @@ declare global {
   interface Window {
     /** 共享访问口令的 SHA-256（小写十六进制），空字符串表示不启用 */
     __AP_ACCESS_HASH__?: string
+    /** 访问口令页底部显示的一句话（纯文本，空字符串则不显示），一般是管理员联系方式 */
+    __AP_ACCESS_NOTE__?: string
     /** File System Access API：选择本地缓存目录（仅 Chrome / Edge 且安全上下文可用） */
     showDirectoryPicker?: (options?: {
       id?: string

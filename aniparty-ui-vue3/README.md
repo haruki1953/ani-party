@@ -21,7 +21,7 @@ pnpm type-check   :: vue-tsc -b
 ## 约定
 
 - 不引用任何外部 CDN / 在线字体，全部本地打包。
-- 访问口令：`index.html` 的 `window.__AP_ACCESS_HASH__`（SHA-256 小写十六进制，留空即关闭），仅前端门帘；同文件里的主题初始化内联脚本也不要删。
+- 访问口令：`index.html` 的 `window.__AP_ACCESS_HASH__`（SHA-256 小写十六进制，留空即关闭）与 `window.__AP_ACCESS_NOTE__`（口令页底部的一句话，纯文本可换行，留空不显示），仅前端门帘；同文件里的主题初始化内联脚本也不要删。
 - 与后端 / 数据文件对应的类型在 `src/types.ts`，改协议时同步修改 `aniparty-server-go/` 与 `docs/plan/README.md`。
 - `main.ts` 必须保留 `import 'vue-sonner/style.css'`；`style.css` 顶部的 `@custom-variant data-*` 不能删（原因见根目录 `AGENTS.md`）。
 - 未播放不预加载：`PlayerArea.loadCurrent` 只在 `player.pendingPlay` 为真时才设置视频源；本地缓存命中时用 blob URL 播放。

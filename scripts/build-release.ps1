@@ -3,6 +3,8 @@
 # 用法（在仓库根目录）：
 #   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -AccessHash <64位sha256小写十六进制>
+#   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -AccessNote "遇到问题请联系管理员：QQ 123456789"
+#   （-AccessHash 与 -AccessNote 可同时使用；不让脚本注入时也可直接改 index.html 源文件）
 #
 # 产物：仓库根目录下的 release/（只有程序文件，不含任何数据目录）
 #   aniparty-server      linux/amd64 后端二进制（CGO_ENABLED=0）
@@ -15,7 +17,8 @@
 # 跑 go 命令前需要先在同一个命令行会话设置代理（见根目录 AGENTS.md 第 5 节）。
 
 param(
-  [string]$AccessHash = ""
+  [string]$AccessHash = "",
+  [string]$AccessNote = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -79,12 +82,27 @@ if ($AccessHash -ne "") {
   Write-Host "==> 注入前端访问口令 hash ..."
   $indexPath = Join-Path (Join-Path $releaseDir "ap_public_dist") "index.html"
   $html = [System.IO.File]::ReadAllText($indexPath, [System.Text.Encoding]::UTF8)
-  $pattern = 'window\.__AP_ACCESS_HASH__\s*=\s*"[^"]*";'
+  $pattern = '(?m)^[ \t]*window\.__AP_ACCESS_HASH__[ \t]*=[ \t]*"[^"]*";'
   if ($html -notmatch $pattern) {
     throw "release/ap_public_dist/index.html 里找不到 window.__AP_ACCESS_HASH__ 配置语句"
   }
-  $replacement = 'window.__AP_ACCESS_HASH__ = "' + $AccessHash + '";'
+  $replacement = '      window.__AP_ACCESS_HASH__ = "' + $AccessHash + '";'
   $html = [regex]::Replace($html, $pattern, $replacement)
+  [System.IO.File]::WriteAllText($indexPath, $html, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+if ($AccessNote -ne "") {
+  Write-Host "==> 注入访问口令页提示语 ..."
+  $indexPath = Join-Path (Join-Path $releaseDir "ap_public_dist") "index.html"
+  $html = [System.IO.File]::ReadAllText($indexPath, [System.Text.Encoding]::UTF8)
+  $pattern = '(?m)^[ \t]*window\.__AP_ACCESS_NOTE__[ \t]*=[ \t]*"[^"]*";'
+  if ($html -notmatch $pattern) {
+    throw "release/ap_public_dist/index.html 里找不到 window.__AP_ACCESS_NOTE__ 配置语句"
+  }
+  # 用 ConvertTo-Json 生成合法的 JS 字符串字面量（自动转义引号 / 反斜杠 / 换行）
+  $json = ConvertTo-Json -InputObject $AccessNote -Compress
+  $json = $json -replace '</', '<\/'
+  $html = [regex]::Replace($html, $pattern, { param($m) '      window.__AP_ACCESS_NOTE__ = ' + $json + ';' })
   [System.IO.File]::WriteAllText($indexPath, $html, (New-Object System.Text.UTF8Encoding($false)))
 }
 

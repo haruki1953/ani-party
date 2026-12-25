@@ -555,12 +555,16 @@ aniparty-ui-vue3/
 <script>
   window.__AP_ACCESS_HASH__ = "";
 </script>
+<!-- 访问口令页底部显示的一句话（纯文本，可换行；留空则不显示）。一般写管理员联系方式。 -->
+<script>
+  window.__AP_ACCESS_NOTE__ = "";
+</script>
 ```
 
-- `AccessGate.vue`：当 hash 非空且 `localStorage.ap_access_ok !== hash` 时，只渲染口令输入页（不挂载主界面、不建立 WS、不加载数据）。
+- `AccessGate.vue`：当 hash 非空且 `localStorage.ap_access_ok !== hash` 时，只渲染口令输入页（不挂载主界面、不建立 WS、不加载数据）；卡片底部在 `__AP_ACCESS_NOTE__` 非空时显示这句话（纯文本插值，不解析 HTML，支持换行）。
 - 输入口令 → `js-sha256` 计算小写十六进制 → 与配置值比较（不区分大小写）→ 一致则写入 `localStorage.ap_access_ok = hash` 并进入应用；不一致提示错误。
 - 修改或取消：改 `ap_public_dist/index.html` 里的值即可（清空即关闭）；hash 变化后旧的 `ap_access_ok` 自动失效。
-- 注意：**直接改 VPS 上的 `ap_public_dist/index.html` 会在下次前端部署时被覆盖**。长期做法是在 i3 上修改 `aniparty-ui-vue3/index.html` 再构建，或构建发布包时用 `build-release.ps1 -AccessHash <hash>` 注入。
+- 注意：**直接改 VPS 上的 `ap_public_dist/index.html` 会在下次前端部署时被覆盖**。长期做法是在 i3 上修改 `aniparty-ui-vue3/index.html` 再构建，或构建发布包时用 `build-release.ps1 -AccessHash <hash>` 注入口令、用 `-AccessNote "<纯文本提示语>"` 注入底部提示语（脚本用 JSON 转义成合法 JS 字符串，可含引号 / 换行）。
 - 明确取舍：这只是挡住随手访问的访客，**不是真正的安全机制**，知道接口地址的人可直接访问 `/api`、`/ws`、`/file`。不涉及后端。
 
 ## 7. AI 维护流程（VPS 生产）
