@@ -9,29 +9,36 @@
 一个自托管的「一起看」网页应用：一起看动画、偶尔当歌单播音乐 / MV。
 全局单聊天室、显示每个在线用户在看什么和进度、点一下跳到对方进度「同看」但不强制同步。
 无账户、无后台管理；番剧数据与媒体文件由 VPS 上的 opencode（AI）直接读写文件维护。
+前端只有桌面端布局，不做移动端适配。
 
 ## 2. 目录结构
 
 ```
 ani-party/
 ├─ AGENTS.md                      # 本文件（i3 开发用）
-├─ docs/plan/README.md            # 完整方案
-├─ scripts/build-release.ps1      # i3 上一键构建发布包
+├─ README.md                      # 项目简介与本地开发说明
+├─ .gitattributes                 # 统一 LF 换行
+├─ docs/plan/README.md            # 完整方案（数据规范、协议、部署、AI 维护流程）
+├─ scripts/build-release.ps1      # i3 上一键构建发布包（产物 release/，git 忽略）
 ├─ aniparty-ui-vue3/              # 前端：Vue3 + TS + Vite + pnpm + Tailwind v4 + shadcn-vue(Nova)
 ├─ aniparty-server-go/            # 后端：Go 单二进制
-│  ├─ main.go / config.go / library.go / chat.go / hub.go / protocol.go / media.go
+│  ├─ main.go / config.go / library.go / chat.go / hub.go / protocol.go / media.go / *_test.go
 │  ├─ ap_public_dist/             # 前端构建产物（pnpm build 输出到这里，git 忽略）
-│  ├─ ap_public_data/library.json # 番剧 / 歌单数据（入库）
+│  ├─ ap_public_data/library.json # 番剧 / 歌单数据（入库；可能带未提交的本地预览数据）
 │  ├─ ap_public_file/media/       # 媒体文件（不入库，只有 .gitkeep）
 │  └─ ap_data/                    # 运行时数据 chat.jsonl（不入库，只有 .gitkeep）
-└─ aniparty-deploy-files/         # 部署到 VPS 的文件（VPS 侧 AGENTS.md、skills、脚本、systemd）
+└─ aniparty-deploy-files/         # 部署到 VPS 的文件
+   ├─ README.md                   # 首次部署 / 更新说明
+   ├─ about-opencode/             # VPS 侧 AGENTS.md、.opencode/skills/、scripts/
+   ├─ server-systemd-service/     # aniparty.service
+   └─ 【让vps上的opencode自己安装本项目的提示词】.md
 ```
 
 ## 3. 技术栈
 
-- 前端：Vue 3 + TypeScript + Vite + pnpm；Tailwind CSS v4 + shadcn-vue（Nova 风格，深色主题，生成的组件依赖 `reka-ui` 与 `cn` 包）；Pinia；`@lucide/vue`（图标）；`js-sha256`；`vue-sonner`（toast）。无 vue-router（用查询参数同步状态）。
+- 前端：Vue 3 + TypeScript + Vite + pnpm；Tailwind CSS v4 + shadcn-vue（Nova 风格，默认深色、支持明暗切换；生成的组件依赖 `reka-ui` 与 `cn` 包）；Pinia；`@lucide/vue`（图标）；`js-sha256`；`vue-sonner`（toast）。无 vue-router（用 `?playlist=&item=` 查询参数同步状态）。
 - 后端：Go 1.26，标准库 `net/http`（Go 1.22+ `ServeMux`），唯一第三方依赖 `github.com/coder/websocket`，日志用 `log/slog`。单包 `main`，按职责分文件。
-- 数据：`library.json`（AI 写、Go 读）、`chat.jsonl`（只追加）、媒体文件；无数据库、无管理接口。
+- 数据：`library.json`（数据维护方写、Go 只读）、`chat.jsonl`（只追加）、媒体文件；无数据库、无管理接口。
 
 ## 4. 常用命令
 
@@ -39,7 +46,7 @@ ani-party/
 
 ```cmd
 pnpm install
-pnpm dev          :: 开发服务器（代理到 127.0.0.1:61225）
+pnpm dev          :: 开发服务器（代理 /api /ws /data /file 到 127.0.0.1:61225）
 pnpm build        :: vue-tsc -b && vite build，输出到 ../aniparty-server-go/ap_public_dist
 pnpm type-check   :: vue-tsc -b
 ```
@@ -47,18 +54,34 @@ pnpm type-check   :: vue-tsc -b
 ### 后端（在 `aniparty-server-go/` 下）
 
 ```cmd
-go run .                 :: 默认 -addr :61225 -dir .（当前目录即应用根目录）
+go run .                 :: 默认 -addr :61225 -dir .（当前目录即应用根目录，监听所有网卡）
 go vet ./...
 go test ./...
 ```
+
+### 本地联调 / 给速龙预览
+
+- `aniparty-server-go/` 下执行 `go run . -dir .`：托管 `ap_public_dist/`，速龙浏览器访问 `http://192.168.2.146:61225/`（i3 本机用 `http://localhost:61225/`）。
+- 只改前端：`pnpm build` 即可，静态文件实时读盘、无需重启 Go 服务，浏览器刷新就生效（资源 hash 随新的 `index.html` 变化）。
+- 改 Go 代码：需要重新启动 `go run .`。改 `library.json` 或往 `media/` 放文件不需要重启。
+- 前端热更新开发：保持 `go run .` 运行，再在 `aniparty-ui-vue3/` 里 `pnpm dev`，访问 Vite 输出的地址。
 
 ### 发布包（在仓库根目录）
 
 ```cmd
 powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -AccessHash <64位sha256小写十六进制>
 ```
 
-产物在 `release/`，上传到 VPS 应用目录（如 `aniparty1225/`）。
+- 会清理并重建 `release/`：交叉编译的 `aniparty-server`（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`）、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`；**不含任何数据目录**。上传到 VPS 应用目录（如 `aniparty1225/`）。
+- `build-release.ps1` 是 **UTF-8 with BOM**（PowerShell 5.1 显示中文需要 BOM），编辑后请保留 BOM 与 LF。
+- VPS 上永远不构建、不装依赖；Go 二进制与前端 dist 只在 i3 构建后上传。
+
+### 验证清单
+
+- 后端：`go vet ./...`、`go test ./...`（httptest 覆盖静态托管、Range、路径穿越、聊天持久化、WS 握手 / 聊天 / 在线 / 限流 / 顶号）。
+- 前端：`pnpm type-check`、`pnpm build`。没有前端单测与浏览器自动化，界面、样式、播放效果由自然人在浏览器里验收。
+- 每个能跑通的节点提交一次（见第 8 节）。
 
 ## 5. Go 代理（i3 上必须）
 
@@ -73,31 +96,50 @@ set https_proxy=http://192.168.2.110:10811
 
 ## 6. 项目约定
 
-- **VPS 永不构建、永不装依赖**：Go 二进制（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0` 交叉编译）和前端 `dist` 都只在 i3 构建后上传。VPS 上只允许 AI 改 `ap_public_data/library.json`、放 `ap_public_file/media/` 文件、用 `tmp/`。
-- **协议 / 数据结构变更**：必须同时改 Go 实现、前端 TS 类型（`aniparty-ui-vue3/src/types.ts`）和 `docs/plan/README.md`（必要时同步 `aniparty-deploy-files/about-opencode/` 里的约定）。
-- **端口与站点名**：后端默认端口 `61225`（`-addr` / `AP_ADDR` 可改，Vite 代理、systemd、部署文档都写的是 61225）；站点名固定 `AniParty`，不要写成其他中文别名。
-- **明暗主题**：默认深色，`index.html` 内联脚本在首屏前应用 `localStorage.ap_theme`；切换逻辑在 `src/lib/theme.ts`。写样式用 shadcn 语义色变量，亮色下另需调整的颜色加 `dark:` 变体。
-- **新消息提醒**：逻辑在 `src/lib/notify.ts`（Web Audio 提示音、系统通知、标题未读）；`main.ts` 必须保留 `import 'vue-sonner/style.css'`，否则 toast 会掉进文档流把页面顶起来。
-- **纯前端设置**：`src/stores/settings.ts`（localStorage `ap_settings`），只影响本机用户。现有项：`autoplayOnEnter`（进入列表是否立即播放；关闭时未点播放不设置 `<video src>`，不预加载）、`contentMaxWidth`（播放页内容列最大宽度）、`endAction`（播完行为：pause / repeat-one / next / loop-list / shuffle）；入口在顶栏设置按钮的 `SettingsDialog.vue`。新增设置项沿用同一 store 并在设置对话框里加控件。
-- **本地视频缓存**：`src/stores/cache.ts`，Chrome/Edge 的 File System Access API（`showDirectoryPicker`，仅 HTTPS / localhost 可用），文件存到用户自选目录的 `media/<番剧目录>/<文件名>`，目录句柄存 IndexedDB `aniparty-cache`；播放时 `resolvePlaybackSource` 命中缓存就用本地 blob URL，否则服务器 URL；不支持的浏览器自动隐藏下载入口并在设置里说明。不要破坏「未播放不预加载」的逻辑：`PlayerArea.loadCurrent` 只在 `player.pendingPlay` 为真时才解析并设置视频源。
-- **shadcn-vue CLI 注意**：运行 `shadcn-vue add` 会把 Google Fonts 的 `@import` 重新加到 `src/style.css` 顶部并在末尾追加重复的 `@layer base`，加完组件后必须删掉，保持无外链字体。`src/style.css` 顶部的 `@custom-variant data-checked / data-unchecked / data-horizontal / data-vertical` 不能删：reka-ui 输出的是 `data-state` / `data-orientation`，缺少它们时 Switch、RadioGroup、Slider、ScrollBar 的选中 / 方向样式不会生效（开关点不动、单选圆点不填充）。
-- **生成物不手改、不提交**：`aniparty-server-go/ap_public_dist/` 是构建产物；`ap_data/chat.jsonl`、媒体文件、`release/` 不提交。
-- **前端不引用任何外部 CDN / 在线字体 / 外链图片**，全部本地打包。
-- **纯文本渲染**：聊天内容禁止 `v-html`，只用文本插值。
+- **VPS 永不构建、永不装依赖**：VPS 上只允许 AI 改 `ap_public_data/library.json`、放 `ap_public_file/media/` 文件、用 `tmp/`；具体规则见 `aniparty-deploy-files/about-opencode/AGENTS.md`。
+- **协议 / 数据结构变更**：必须同时改 Go 实现、前端 TS 类型（`aniparty-ui-vue3/src/types.ts`）和 `docs/plan/README.md`（必要时同步 `about-opencode/` 的 VPS 约定与 skill）。
+- **数据写入约定**：`library.json` 原子写（同目录 `.tmp` + 改名覆盖）；后端只读并按 mtime + size 缓存。`ap_data/chat.jsonl` 只追加、绝不修改或删除。
+- **本地预览数据不要误提交**：本地可能往 `library.json` 加了预览用番剧（如桌面视频原档）且媒体文件不入库，`git status` 里 `library.json` 会是未提交修改。提交前看清改动，**不要默认 `git add -A`** 把预览数据一起提交，除非用户明确要求。
+- **端口与站点名**：后端默认端口 `61225`（`-addr` / `AP_ADDR` 可改；Vite 代理、systemd、部署文档、skill 里都写 61225）；站点名固定 `AniParty`，不要写其他中文别名。
+- **播放器数据流**：视频源变更统一走 `usePlayerStore` 的 actions（`selectPlaylist` / `selectItem` / `jumpTo` / `step` / `beginPlayback` / `onEnded` / `clearSelection`），不要在组件里直接改 `<video src>`。`PlayerArea.loadCurrent` 只在 `player.pendingPlay` 为真时才解析并设置视频源（未播放不预加载），解析时先查本地缓存（`cache.resolvePlaybackSource`，命中用本地 blob URL，否则服务器 URL），切换源后再释放上一个 blob URL。
+- **纯前端设置**：`src/stores/settings.ts`（localStorage `ap_settings`），只影响本机用户。现有项：`autoplayOnEnter`（进入列表是否立即播放）、`contentMaxWidth`（播放页内容列最大宽度 640–1800）、`endAction`（播完行为：`pause` / `repeat-one` / `next` / `loop-list` / `shuffle`）；入口是顶栏设置按钮打开的 `SettingsDialog.vue`。新增设置项沿用同一 store 并在设置对话框里加控件。
+- **本地视频缓存**：`src/stores/cache.ts`，Chrome / Edge 的 File System Access API（`showDirectoryPicker`，**仅安全上下文 HTTPS 或 localhost 可用**；局域网 HTTP 下 Chrome 不提供该 API，需要在 `chrome://flags/#unsafely-treat-insecure-origin-as-secure` 临时加白或走 HTTPS 才能测）。文件存到用户自选目录的 `media/<番剧目录>/<文件名>`，目录句柄存 IndexedDB `aniparty-cache`；不支持的浏览器自动隐藏下载入口并在设置里说明。
+- **布局约定**（桌面端）：
+  - 没有左右贯穿的顶栏：顶栏只在左侧主区域顶部（品牌 / 番剧库 / 当前番剧名 / 右对齐的连接状态 + 刷新 + 设置 + 主题 + 昵称）；右侧聊天栏（在线用户 + 聊天室）上下贯通占满整列。
+  - 左侧在「番剧库」与「播放页（视频 + 信息卡 + 选集）」间切换；番剧库直接显示卡片网格，不放页面标题 / 副标题。
+  - 聊天输入区是无边框底色直接输入：无边框 / 圆角 / 内层背景 / focus 外圈，右侧是透明发送图标按钮，与消息列表之间保留细分隔线，不带常驻快捷键提示行。
+  - 在线用户条目分上下两排：上排「头像 | 昵称与在看内容 | 同看按钮」，下排「播放状态 | 进度条 | 进度时间」。
+  - 设置对话框是「固定头部 + 中间滚动区 + 固定底栏」：`DialogContent` 为 `flex flex-col gap-0 p-0 overflow-hidden`，各区块自己管 padding，中间滚动区 `min-h-0 flex-1 overflow-y-auto`，底栏固定且不随内容滚动。
+- **前端代码地图**：
+  - `src/MainApp.vue`：整体布局、presence 上报、连接与设置初始化；`src/App.vue`：访问口令门。
+  - `src/composables/useSocket.ts`：WebSocket 连接 / 指数退避重连 / 消息分发 / 顶号（4001 不重连）。
+  - `src/stores/`：`user.ts`（UUID 与昵称）、`library.ts`、`player.ts`（选择 / 跳转 / 播放意图 / 播完行为）、`chat.ts`（chat 与 presence）、`settings.ts`、`cache.ts`。
+  - `src/components/`：`AppHeader`、`LibraryGrid`、`PlayerArea`、`PlaylistInfo`、`EpisodeList`、`OnlineUsers`、`ChatPanel`、`SettingsDialog`、`NicknameDialog`、`AccessGate`。
+  - `src/lib/`：`format.ts`、`identity.ts`、`theme.ts`（明暗主题）、`notify.ts`（提示音 / 桌面通知 / 标题未读）、`utils.ts`（cn）。
+- **明暗主题**：默认深色，`index.html` 内联脚本在首屏渲染前应用 `localStorage.ap_theme` 避免闪烁；切换逻辑在 `src/lib/theme.ts`。写样式用 shadcn 语义色变量，亮色下需要另调的颜色加 `dark:` 变体。`index.html` 里的主题初始化脚本与访问口令脚本不要删。
+- **新消息提醒**：逻辑在 `src/lib/notify.ts`（Web Audio 合成提示音、桌面通知、标题未读 `(N) 新消息 · AniParty`）；`main.ts` 必须保留 `import 'vue-sonner/style.css'`，否则 toast 会掉进文档流把页面顶起来。
+- **shadcn-vue CLI 注意**：
+  - 运行 `shadcn-vue add` 会把 Google Fonts 的 `@import` 重新加到 `src/style.css` 顶部并在末尾追加重复的 `@layer base`，加完组件后必须删掉，保持无外链字体。
+  - `src/style.css` 顶部的 `@custom-variant data-checked / data-unchecked / data-horizontal / data-vertical` 不能删：reka-ui 输出的是 `data-state` / `data-orientation`，缺少它们时 Switch、RadioGroup、Slider、ScrollBar 的选中 / 方向样式不生效（开关看起来点不动、单选圆点不填充）。
+- **生成物不手改、不提交**：`aniparty-server-go/ap_public_dist/` 是构建产物；`ap_data/chat.jsonl`、`ap_public_file/media/` 下的媒体文件、`release/` 不提交。
+- **前端不引用任何外部 CDN / 在线字体 / 外链图片**，全部资源本地打包；聊天内容禁止 `v-html`，只用文本插值。
 - **前端访问口令**：`window.__AP_ACCESS_HASH__` 定义在 `aniparty-ui-vue3/index.html`，构建后原样保留在 `ap_public_dist/index.html`；发布脚本可用 `-AccessHash` 注入。仅前端门帘，不是安全机制。
+- **Syncthing 提示**：工作区同步忽略了 `*.mp4` 等大媒体，`ap_public_file/media/` 下的视频不会同步到速龙（`library.json`、svg 封面等文本会同步）；速龙通过浏览器访问 i3 的服务预览即可。
 - 注释、文档、提交信息用中文；代码标识符、命令、路径保持原样。
-- 前端仅桌面端，不做移动端适配。
 
-## 7. 关键常量（改这里之前先改方案文档）
+## 7. 关键常量（改之前先改方案文档）
 
 - 聊天历史补发：最近 200 条；单条消息 ≤ 500 字符；昵称 ≤ 24 字符；WS 帧上限 8KB；最多 200 连接。
 - 聊天限频：令牌桶容量 3，每 1.5 秒补 1 个。
 - 在线快照广播：500ms 合并；客户端播放中每 3 秒上报一次 `presence`。
+- 单连接发送缓冲 64 条（满了断开慢客户端）；服务端 ping 间隔 30s、等 pong 20s；hello 超时 10s。
 - 媒体：H.264 yuv420p + AAC + `-movflags +faststart`，360p，24 分钟一集约 40~90MB。
 - 命名：时间戳 `YYMMDDHHmmss`（`TZ=Asia/Shanghai`），只保留汉字 / 假名 / 字母 / 数字。
+- 设置对话框内容列宽度：640–1800px、步进 20、默认 1200。
 
 ## 8. git
 
 - 沿用全局 AGENTS.md：i3 仓库由智能体操作；作者固定 `koharu <kiniun-koharu@outlook.com>`；提交信息 `type(scope): 中文描述`；每个能跑通的节点提交一次。
 - git 2.20.1 不支持 `git init -b main`，需 `git init` 后 `git checkout -b main`。
-- `core.autocrlf` 必须为 `false`。
+- `core.autocrlf` 必须为 `false`；仓库 `.gitattributes` 统一 LF。
+- 提交前先看 `git status`，只 `git add` 本次相关的文件（尤其注意 `library.json` 的本地预览数据）。
