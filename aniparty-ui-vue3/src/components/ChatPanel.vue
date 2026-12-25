@@ -31,9 +31,18 @@ const user = useUserStore()
 const { connected, status, send } = useSocket()
 
 const scrollEl = ref<HTMLDivElement | null>(null)
+const inputRef = ref<InstanceType<typeof Textarea> | null>(null)
 const draft = ref<string | number>('')
 const autoScroll = ref(true)
 const hasNew = ref(false)
+
+// 点击输入区空白处也能聚焦输入框（发送按钮除外）
+function focusInput(e: MouseEvent) {
+  const target = e.target as HTMLElement | null
+  if (target?.closest('button')) return
+  const el = inputRef.value?.$el as HTMLTextAreaElement | undefined
+  el?.focus()
+}
 
 const draftText = computed(() => String(draft.value))
 const runeCount = computed(() => runeLength(draftText.value))
@@ -181,15 +190,15 @@ function onKeydown(e: KeyboardEvent) {
       </button>
     </div>
 
-    <footer class="relative shrink-0 border-t border-border p-3">
+    <footer class="relative shrink-0 border-t border-border">
       <span
         v-if="runeCount > 400"
-        class="pointer-events-none absolute -top-6 right-2 rounded bg-popover px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground shadow"
+        class="pointer-events-none absolute -top-6 right-3 rounded bg-popover px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground shadow"
         :class="tooLong ? 'text-destructive' : ''"
       >
         {{ runeCount }} / {{ MAX_CHAT_RUNES }}
       </span>
-      <div v-if="!connected" class="mb-2 text-xs text-amber-600 dark:text-amber-400">
+      <div v-if="!connected" class="px-3 pt-2.5 text-xs text-amber-600 dark:text-amber-400">
         {{
           status === 'replaced'
             ? '你已在其他标签页打开了 AniParty，本页只能查看，不能发言或同步进度'
@@ -198,16 +207,25 @@ function onKeydown(e: KeyboardEvent) {
               : '正在连接聊天服务器…'
         }}
       </div>
-      <div class="flex items-end gap-2">
+      <!-- 无边框输入区：直接在这块底色上输入，右侧是透明发送图标 -->
+      <div class="flex cursor-text items-end gap-2 px-3 py-2" @click="focusInput">
         <Textarea
+          ref="inputRef"
           v-model="draft"
           rows="1"
           :placeholder="connected ? '说点什么…（Enter 发送，Shift+Enter 换行）' : '连接中，暂时无法发言…'"
           :disabled="!connected"
-          class="max-h-[120px] min-h-9 flex-1 resize-none py-1.5 text-sm"
+          class="max-h-[130px] min-h-8 min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-1.5 text-sm shadow-none placeholder:text-muted-foreground/60 focus-visible:border-transparent focus-visible:ring-0 disabled:bg-transparent disabled:opacity-60 dark:bg-transparent dark:disabled:bg-transparent"
           @keydown="onKeydown"
         />
-        <Button size="icon" :disabled="!canSend" title="发送" @click="sendMessage">
+        <Button
+          variant="ghost"
+          size="icon"
+          class="-mr-1.5 shrink-0 text-muted-foreground hover:text-foreground"
+          :disabled="!canSend"
+          title="发送（Enter）"
+          @click="sendMessage"
+        >
           <SendIcon />
         </Button>
       </div>
