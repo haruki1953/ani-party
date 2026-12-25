@@ -8,15 +8,20 @@ import EpisodeList from '@/components/EpisodeList.vue'
 import OnlineUsers from '@/components/OnlineUsers.vue'
 import ChatPanel from '@/components/ChatPanel.vue'
 import NicknameDialog from '@/components/NicknameDialog.vue'
+import SettingsDialog from '@/components/SettingsDialog.vue'
 import { Toaster } from '@/components/ui/sonner'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
+import { useSettingsStore } from '@/stores/settings'
+import { useCacheStore } from '@/stores/cache'
 import { useUserStore } from '@/stores/user'
 import { useSocket } from '@/composables/useSocket'
 import { initNotify } from '@/lib/notify'
 
 const library = useLibraryStore()
 const player = usePlayerStore()
+const settings = useSettingsStore()
+const cache = useCacheStore()
 const user = useUserStore()
 const socket = useSocket()
 
@@ -68,6 +73,7 @@ watch(
 
 onMounted(async () => {
   cleanupNotify = initNotify()
+  void cache.init()
   socket.start()
   // 播放中每 3 秒上报一次进度
   presenceTimer = window.setInterval(() => {
@@ -90,7 +96,11 @@ onBeforeUnmount(() => {
       <AppHeader />
       <main class="min-h-0 flex-1 overflow-y-auto">
         <LibraryGrid v-if="!player.hasSelection" />
-        <div v-else class="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-4">
+        <div
+          v-else
+          class="mx-auto flex w-full flex-col gap-4 p-4"
+          :style="{ maxWidth: `${settings.settings.contentMaxWidth}px` }"
+        >
           <PlayerArea />
           <div class="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4">
             <PlaylistInfo />
@@ -107,6 +117,7 @@ onBeforeUnmount(() => {
     </aside>
 
     <NicknameDialog />
+    <SettingsDialog />
     <Toaster position="top-center" :duration="2500" />
   </div>
 </template>

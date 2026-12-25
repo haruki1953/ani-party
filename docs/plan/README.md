@@ -444,7 +444,7 @@ aniparty-server-go/
 - **没有左右贯穿的顶栏**：顶栏只属于左侧主区域（显示器纵向空间宝贵）；右侧聊天栏固定宽度约 380px、**上下贯通占满整列高度**，上半是在线用户、下半是聊天室。
 - 左侧主区域自适应并可滚动；左侧顶部视频区固定 16:9、黑底、原生 `<video controls>`；音乐 / MV 同样用 `<video>` 播放（`type` 为 `music` 时封面作 poster）。
 - 聊天输入区是无边框的整块底色区域：去掉输入框的边框 / 圆角 / 内层背景 / focus ring，直接在这块底色上打字；点击该区域任意空白处聚焦输入框；右侧是一个始终显示的透明发送图标按钮；与消息列表之间保留一条细分隔线。不放常驻快捷键提示小字（快捷键写在 placeholder 里）；字数接近上限时才在输入框上方浮出计数。
-- 顶栏按钮：番剧库、刷新番剧数据、明暗主题切换、连接状态、昵称（点击改名）。
+- 顶栏按钮：番剧库、刷新番剧数据、设置（打开纯前端设置对话框）、明暗主题切换、连接状态、昵称（点击改名）。
 - 选集列表：显示「第N话 标题 / 时长」，当前项高亮，点击切集。
 - 信息区：标题、原标题、简介、`links` 渲染为外链按钮（新标签打开）。
 - 番剧库卡片：封面、标题、类型徽标（动画 / 音乐 / MV）、集数或曲目数。
@@ -460,13 +460,13 @@ aniparty-ui-vue3/
    ├─ main.ts / App.vue / MainApp.vue / style.css
    ├─ types.ts                # 与 library.json / WS 协议对应的 TS 类型
    ├─ lib/                    # utils(cn)、format.ts、identity.ts、theme.ts（明暗主题）、notify.ts（提示音/桌面通知/未读标题）
-   ├─ stores/                 # user.ts（身份/昵称）、library.ts、chat.ts（chat 与 presence）、player.ts
+   ├─ stores/                 # user.ts、library.ts、chat.ts（chat 与 presence）、player.ts、settings.ts（纯前端设置）、cache.ts（本地视频缓存）
    ├─ composables/            # useSocket.ts（连接 / 重连 / 消息分发）
    ├─ components/
    │  ├─ ui/                  # shadcn-vue 生成组件
    │  ├─ AppHeader.vue、LibraryGrid.vue、PlayerArea.vue、
    │  ├─ EpisodeList.vue、PlaylistInfo.vue、ChatPanel.vue、
-   │  ├─ OnlineUsers.vue、AccessGate.vue、NicknameDialog.vue
+   │  ├─ OnlineUsers.vue、AccessGate.vue、NicknameDialog.vue、SettingsDialog.vue
 ```
 
 ### 6.5 交互行为
@@ -479,10 +479,31 @@ aniparty-ui-vue3/
 
 **播放器**
 
-- 选播放列表 / 选曲目 → 设置 `<video src>`、poster、加载元数据后更新 URL 查询参数、上报 `presence`（切集立即上报）。
+- 选播放列表 / 选曲目 → 记录当前选择、更新 URL 查询参数、上报 `presence`；是否加载视频由「播放意图」决定：
+  - 进入播放列表是否立即播放取决于设置 `autoplayOnEnter`（默认开）；关闭后只显示封面 + 播放按钮，**未点播放前不设置 `<video src>`、不加载任何视频数据**，避免浪费流量。从 URL 恢复页面同样不自动播放、不预加载。
+  - 点击封面上的播放按钮、选集、上一集 / 下一集、同看、自动连播等都有明确播放意图，才解析视频源并加载播放。
+  - 解析视频源时先看本地缓存（见下文「视频本地缓存」），命中则使用本地文件 blob URL，否则使用服务器 URL。
 - 播放中每 3 秒、以及 play / pause / seeked 时上报 `presence`。
-- `ended` 时自动播下一集（存在下一项时）；最后一集播完停住。
+- `ended` 时按设置 `endAction` 处理（只影响自己的播放器）：`pause` 暂停 / `repeat-one` 单集循环 / `next` 自动下一集（列表播完暂停，默认）/ `loop-list` 列表循环 / `shuffle` 列表内随机播放。
 - 记住上次播放位置为可选功能，不进第一期。
+
+**设置（`src/stores/settings.ts`，纯前端，存 `localStorage.ap_settings`）**
+
+- 顶栏设置按钮打开 `SettingsDialog.vue`，修改立即生效并自动保存；全部只影响当前浏览器 / 当前用户，不涉及后端。
+- `autoplayOnEnter`：进入播放列表后是否立即播放（关闭后不预加载视频）。
+- `contentMaxWidth`：左侧播放页内容列最大宽度（640–1800px，步进 20，默认 1200），应用在播放页容器上；屏幕左右宽 / 上下窄时调小它，视频高度随之变小即可完整显示。
+- `endAction`：播放完毕后的行为（见播放器）。
+- 设置对话框底部有「恢复默认」。
+
+**视频本地缓存（`src/stores/cache.ts`，本质是下载到用户自选目录）**
+
+- 使用 Chrome / Edge 的 File System Access API：`window.showDirectoryPicker({ id: 'aniparty-cache', mode: 'readwrite' })` 选择本地目录；需要安全上下文（HTTPS 或 localhost），不支持的浏览器 / 访问方式下隐藏下载按钮，并在设置里说明原因。
+- 选中的目录句柄存 IndexedDB（库 `aniparty-cache`，key `dir-handle`），下次打开自动恢复；权限为 `prompt` 时在设置里点「授权访问目录」重新申请。
+- 目录内文件结构镜像服务器路径：`<所选目录>/media/<番剧目录>/<视频文件名>`，用户可直接在资源管理器里查看或手动删除。扫描 `media/` 重建已缓存索引（不依赖本地清单文件）。
+- 入口：`EpisodeList` 每集右侧的下载图标（下载单集，显示进度百分比 / 已缓存对勾）、选集标题栏的下载图标（顺序缓存整个列表尚未缓存的视频）；同一时刻只跑一个下载任务。
+- 下载：`fetch(item.url)` 流式读取并写入 `fileHandle.createWritable()`，失败时 abort 并清理残留文件。
+- 播放：`resolvePlaybackSource(url)` 若命中缓存则 `getFile()` → `URL.createObjectURL(file)`，否则服务器 URL；切换视频源后释放上一个 blob URL；本地文件不可用时自动从索引移除并回退服务器。播放器副标题在本地播放时显示「本地缓存」小标。
+- 设置对话框缓存区显示当前目录、授权状态、已缓存数量与总大小，可换目录 / 重新扫描。
 
 **在线用户与「同看」**
 

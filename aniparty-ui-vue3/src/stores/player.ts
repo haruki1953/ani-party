@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { useLibraryStore } from './library'
+import { useSettingsStore } from './settings'
 import type { MediaItem, Playlist } from '@/types'
 import { clamp } from '@/lib/format'
 
@@ -21,6 +22,7 @@ function replaceUrl(playlistId: string, itemId: string) {
  */
 export const usePlayerStore = defineStore('player', () => {
   const libraryStore = useLibraryStore()
+  const settingsStore = useSettingsStore()
 
   const playlistId = ref('')
   const itemId = ref('')
@@ -70,12 +72,12 @@ export const usePlayerStore = defineStore('player', () => {
     replaceUrl(pl, it)
   }
 
-  /** 从番剧库选择一个播放列表：选第一项并自动播放 */
+  /** 从番剧库选择一个播放列表：选第一项；是否立即播放取决于设置「进入播放列表后立即播放」 */
   function selectPlaylist(id: string): boolean {
     const pl = libraryStore.findPlaylist(id)
     const first = pl?.items[0]
     if (!pl || !first) return false
-    applySelection(pl.id, first.id, null, true)
+    applySelection(pl.id, first.id, null, settingsStore.settings.autoplayOnEnter)
     return true
   }
 
@@ -124,9 +126,79 @@ export const usePlayerStore = defineStore('player', () => {
     return selectItem(pl.id, next.id, { play: true })
   }
 
-  /** 当前条目播放结束：有下一集则自动连播 */
+  /**
+   * 当前条目播放结束：按设置里的「播放完毕后」行为处理。
+   * 只影响自己的播放器，与其他人无关。
+   */
   function onEnded() {
-    if (hasNext.value) step(1)
+    const pl = currentPlaylist.value
+    const items = pl?.items ?? []
+    if (!pl || items.length === 0) {
+      paused.value = true
+      return
+    }
+    switch (settingsStore.settings.endAction) {
+      case 'pause':
+        paused.value = true
+        break
+      case 'repeat-one':
+        // 直接从头重播当前条目，不重新加载视频源
+        if (videoEl) {
+          currentTime.value = 0
+          paused.value = false
+          try {
+            videoEl.currentTime = 0
+            void videoEl.play().catch(() => {
+              paused.value = true
+            })
+          } catch {
+            paused.value = true
+          }
+        } else {
+          selectItem(pl.id, itemId.value, { play: true })
+        }
+        break
+      case 'next':
+        if (hasNext.value) step(1)
+        else paused.value = true
+        break
+      case 'loop-list': {
+        if (hasNext.value) {
+          step(1)
+        } else {
+          const first = items[0]
+          if (first) selectItem(pl.id, first.id, { play: true })
+        }
+        break
+      }
+      case 'shuffle': {
+        if (items.length === 1) {
+          const only = items[0]
+          if (only) selectItem(pl.id, only.id, { play: true })
+          break
+        }
+        let idx = currentIndex.value
+        while (idx === currentIndex.value) idx = Math.floor(Math.random() * items.length)
+        const next = items[idx]
+        if (next) selectItem(pl.id, next.id, { play: true })
+        break
+      }
+    }
+  }
+
+  /**
+   * 在「未加载视频源」的状态下点击播放按钮：
+   * 让 PlayerArea 开始加载并播放当前条目（保留 pendingSeek，例如「同看」到暂停用户的进度）。
+   */
+  function beginPlayback() {
+    if (!hasSelection.value) return
+    if (videoEl && videoEl.getAttribute('src')) {
+      void videoEl.play().catch(() => {})
+      return
+    }
+    paused.value = false
+    pendingPlay.value = true
+    loadToken.value++
   }
 
   /** 清空选择，回到番剧库 */
@@ -211,6 +283,7 @@ export const usePlayerStore = defineStore('player', () => {
     jumpTo,
     step,
     onEnded,
+    beginPlayback,
     clearSelection,
     restoreFromUrl,
     consumePending,

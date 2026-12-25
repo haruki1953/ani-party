@@ -80,5 +80,14 @@ declare global {
   interface Window {
     /** 共享访问口令的 SHA-256（小写十六进制），空字符串表示不启用 */
     __AP_ACCESS_HASH__?: string
+    /** File System Access API：选择本地缓存目录（仅 Chrome / Edge 且安全上下文可用） */
+    showDirectoryPicker?: (options?: {
+      id?: string
+      mode?: 'read' | 'readwrite'
+    }) => Promise<FileSystemDirectoryHandle>
+  }
+  interface FileSystemHandle {
+    queryPermission(descriptor?: { mode?: 'read' | 'readwrite' }): Promise<PermissionState>
+    requestPermission(descriptor?: { mode?: 'read' | 'readwrite' }): Promise<PermissionState>
   }
 }

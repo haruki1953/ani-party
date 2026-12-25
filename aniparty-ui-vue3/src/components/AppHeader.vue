@@ -7,17 +7,20 @@ import {
   MoonIcon,
   PencilIcon,
   RefreshCwIcon,
+  SettingsIcon,
   SunIcon,
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useLibraryStore } from '@/stores/library'
 import { usePlayerStore } from '@/stores/player'
+import { useSettingsStore } from '@/stores/settings'
 import { useUserStore } from '@/stores/user'
 import { useSocket } from '@/composables/useSocket'
 import { theme, toggleTheme } from '@/lib/theme'
 
 const library = useLibraryStore()
 const player = usePlayerStore()
+const settings = useSettingsStore()
 const user = useUserStore()
 const { connected, status } = useSocket()
 
@@ -68,6 +71,9 @@ const badgeClass = computed(() => {
     <div class="ml-auto flex shrink-0 items-center gap-1">
       <Button variant="ghost" size="icon-sm" title="刷新番剧数据" :disabled="library.loading" @click="library.load()">
         <RefreshCwIcon :class="library.loading ? 'animate-spin' : ''" />
+      </Button>
+      <Button variant="ghost" size="icon-sm" title="设置" @click="settings.openDialog()">
+        <SettingsIcon />
       </Button>
       <Button
         variant="ghost"
