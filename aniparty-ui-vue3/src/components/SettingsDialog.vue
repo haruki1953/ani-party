@@ -46,14 +46,14 @@ function onEndActionChange(value: unknown) {
 
 <template>
   <Dialog :open="settings.dialogOpen" @update:open="settings.setDialogOpen">
-    <DialogContent class="flex max-h-[86vh] flex-col gap-4 overflow-hidden sm:max-w-lg">
-      <DialogHeader class="shrink-0">
+    <DialogContent class="flex max-h-[86vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <DialogHeader class="shrink-0 px-4 pt-4 pb-3">
         <DialogTitle>设置</DialogTitle>
         <DialogDescription>以下都是纯前端设置，只保存在当前浏览器，只影响你自己。</DialogDescription>
       </DialogHeader>
 
-      <!-- 只有中间内容区滚动；标题与底部按钮栏固定，底栏两个底角保持完整圆角 -->
-      <div class="-mx-4 min-h-0 flex-1 overflow-y-auto px-4">
+      <!-- 只有中间内容区滚动；标题与底部按钮栏固定，内容滚到边缘时直接贴到底栏分隔线，不留空隙 -->
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
         <div class="flex flex-col gap-4">
           <section class="flex flex-col gap-3">
         <h3 class="text-sm font-semibold">播放</h3>
@@ -192,7 +192,7 @@ function onEndActionChange(value: unknown) {
         </div>
       </div>
 
-      <DialogFooter class="flex shrink-0 items-center justify-between gap-2 sm:justify-between">
+      <DialogFooter class="mx-0 mb-0 flex shrink-0 items-center justify-between gap-2 rounded-b-xl sm:justify-between">
         <Button variant="ghost" size="sm" @click="settings.reset()">
           <RotateCcwIcon />
           恢复默认
