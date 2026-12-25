@@ -6,6 +6,7 @@
 - 仅桌面端；无账户、不登录、无头像、消息只追加不删改。
 - 番剧数据与媒体文件放在公开目录里，由部署在 VPS 上的 AI（opencode）直接维护；后端不提供管理接口。
 - 完整设计方案（架构、数据规范、HTTP / WebSocket 协议、AI 维护流程、部署）见 [`docs/plan/README.md`](docs/plan/README.md)。
+- GitHub 仓库：[`haruki1953/ani-party`](https://github.com/haruki1953/ani-party)（公开；`main` 为开发主分支）。
 
 ## 功能
 

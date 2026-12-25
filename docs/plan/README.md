@@ -1,6 +1,6 @@
 # AniParty — 完整方案
 
-> 状态：方案定稿（2026-12-25）；M0–M4 已实现（后端、前端、部署文件、构建脚本），并在 i3 本地用真实 1080P 视频完成预览验收，M5 待 VPS 实测
+> 状态：方案定稿（2026-12-25）；M0–M4 已实现（后端、前端、部署文件、构建脚本），已推送到 GitHub，并在 i3 本地用真实 1080P 视频完成预览验收；M5 待 VPS 实测；GitHub Actions / Release 尚未配置（规划见 8.4）
 > 仓库：https://github.com/haruki1953/ani-party
 > 开发机：i3（Windows，智能体开发 / 构建）；生产：2 核 2.5G 40G 硬盘 VPS（运行 opencode 维护）
 
@@ -743,6 +743,17 @@ WantedBy=multi-user.target
 - 说明这是 AniParty 项目，文件已上传到 `<目录>`，要求它阅读 `AGENTS.md` 与 `.opencode/skills/`。
 - 要求：检查文件齐全与可执行权限；创建缺失的数据目录；初始化空 `library.json`（若不存在）；安装 / 启用 systemd 服务；启动后 `curl /api/health` 验证并报告访问地址。
 - 约束：不允许执行任何构建或安装依赖的命令；不改动已有数据与聊天记录；遇到缺权限 / 缺工具就告诉用户。
+
+### 8.4 GitHub 与 CI/CD（规划）
+
+- 源码托管在 GitHub 公开仓库 `haruki1953/ani-party`，i3 上的智能体经授权把 `main` 推送到 `origin`；VPS 不参与 git 操作。
+- 现阶段发布方式不变：i3 本地 `scripts/build-release.ps1` 构建 `release/`，再由用户上传到 VPS。
+- 规划用 GitHub Actions 做自动化发布（尚未配置）：
+  - 触发：推送 `v*` 形式的 tag（或手动 `workflow_dispatch`）。
+  - 检查：`go vet ./...`、`go test ./...`、`pnpm type-check`、`pnpm build`。
+  - 构建：在 Ubuntu runner 上交叉编译 Linux amd64 的 `aniparty-server`、构建前端，并按 8.1 的目录组装发布压缩包（**不得包含任何数据目录**）。
+  - 发布：用 `GITHUB_TOKEN` 创建 GitHub Release，上传压缩包作为附件；`-AccessHash` 等敏感参数走 Actions secrets，绝不写进仓库。
+- 约束：workflow 文件放在 `.github/workflows/`；改动 workflow 需要 PAT 具备 `workflow` scope；GitHub Release 只是发布产物渠道，VPS 更新仍按 8.2 手动上传 / 重启，后续再考虑自动部署。
 
 ## 9. AGENTS.md 规划
 

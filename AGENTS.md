@@ -143,3 +143,6 @@ set https_proxy=http://192.168.2.110:10811
 - git 2.20.1 不支持 `git init -b main`，需 `git init` 后 `git checkout -b main`。
 - `core.autocrlf` 必须为 `false`；仓库 `.gitattributes` 统一 LF。
 - 提交前先看 `git status`，只 `git add` 本次相关的文件（尤其注意 `library.json` 的本地预览数据）。
+- **GitHub 远程**：`origin` = `https://github.com/haruki1953/ani-party.git`（公开仓库），本地 `main` 跟踪 `origin/main`。经用户授权，i3 可把 `main` 普通推送到 `origin`（`git push`）；`push --force`、改写已推送历史、推送其他分支 / tag 前必须先征得用户同意。速龙侧仓库独立，是否同步由自然人决定。
+- **凭据**：GitHub PAT 存在 i3 的 Windows 凭据管理器（全局 `credential.helper = wincred`，旧版 GCM 在此机器不可用），`git push` 会自动认证。不要把 token 写进仓库文件、`AGENTS.md`、文档或命令历史，也不要向用户索要已保存的 token。
+- **CI/CD 规划**：未来用 GitHub Actions 在 tag 上构建并创建 GitHub Release（见 `docs/plan/README.md` 8.4）；目前尚未配置 workflow，发布仍是 i3 本地 `build-release.ps1` + 上传 VPS。

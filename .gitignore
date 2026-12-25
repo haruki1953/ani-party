@@ -13,6 +13,7 @@ aniparty-server-go/ap_data/*
 !aniparty-server-go/ap_data/.gitkeep
 aniparty-server-go/ap_public_file/media/*
 !aniparty-server-go/ap_public_file/media/.gitkeep
+aniparty-server-go/ap_public_data/*.tmp
 aniparty-server-go/tmp/
 tmp/
 
