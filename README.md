@@ -68,7 +68,7 @@ go test ./...
 
 VPS 上**永不构建、不装 Go / Node 等开发环境**，只从 GitHub Releases 下载预构建包。把下面这句话发给 VPS 上的 opencode（或其他 AI 助手）：
 
-> 部署这个项目：https://github.com/haruki1953/ani-party 。请先阅读仓库里的 `docs/deploy-with-ai.md`，按里面的步骤在 VPS 上部署（VPS 上不要构建源码）。
+> 部署这个项目：https://github.com/haruki1953/ani-party 。请先阅读部署手册 https://github.com/haruki1953/ani-party/blob/main/docs/deploy-with-ai.md ，按里面的步骤在 VPS 上部署（VPS 上不要构建源码）。
 
 AI 会按 [`docs/deploy-with-ai.md`](docs/deploy-with-ai.md) 做这些事：
 
