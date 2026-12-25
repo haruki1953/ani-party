@@ -69,7 +69,10 @@ const badgeClass = computed(() => {
     </div>
 
     <div class="ml-auto flex shrink-0 items-center gap-1">
-      <span class="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs whitespace-nowrap" :class="badgeClass">
+      <span
+        class="mr-1.5 flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs whitespace-nowrap"
+        :class="badgeClass"
+      >
         <span class="size-1.5 rounded-full" :class="dotClass" />
         {{ statusText }}
       </span>
