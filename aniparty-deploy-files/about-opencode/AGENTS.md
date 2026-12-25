@@ -4,6 +4,8 @@
 
 > **路径约定**：本文件所在目录就是**应用根目录**（例如 `/home/opencode/aniparty1225`）。下文所有相对路径都相对它；执行命令前先 `cd` 到应用根目录并用 `pwd` 确认。
 > 开发机（i3）上的开发约定不在这里，VPS 上**不写代码、不构建**。
+>
+> **适用范围**：本文件约束部署完成后的**日常维护**。首次部署与更新部署是一次性引导，按仓库 `docs/deploy-with-ai.md`（https://github.com/haruki1953/ani-party/blob/main/docs/deploy-with-ai.md）执行（可安装配置 ffmpeg / aria2 等运行工具、写 systemd）；完成后回到本文件，日常维护不自行安装工具。
 
 ## 1. 目录与职责
 

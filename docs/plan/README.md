@@ -104,8 +104,9 @@ ani-party/
 
 ```
 aniparty1225/
-├─ aniparty-server            # linux/amd64 二进制（i3 交叉编译）
+├─ aniparty-server            # linux/amd64 二进制（GitHub Actions 或 i3 交叉编译）
 ├─ ap_public_dist/            # 前端构建产物
+├─ VERSION                    # 发布版本（如 v0.1.0；GitHub Release 包自带，本地脚本构建时可能没有）
 ├─ ap_public_data/library.json
 ├─ ap_public_file/media/...
 ├─ ap_data/chat.jsonl
@@ -575,9 +576,9 @@ aniparty-ui-vue3/
 ### 7.1 VPS 环境与硬规则
 
 - 假定已有：`opencode`、`aria2c`（已配置开机自启与 JSON-RPC）、`ffmpeg`、`ffprobe`、`curl`、`bash` 及常规 coreutils。
-- **永远不执行构建、不安装依赖**：不许 `go`、`node`、`pnpm`、`pip`、`apt`、编译等；缺工具就告诉用户。
+- **永远不执行构建、不安装依赖**：不许 `go`、`node`、`pnpm`、`pip`、`apt`、编译等；缺工具就告诉用户。首次部署与更新部署不属于日常维护，按 8.5（`docs/deploy-with-ai.md`）单独执行，不套用本节的安装限制。
 - 只允许写：`ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`。不碰 `ap_data/`（聊天记录）、`aniparty-server`、`ap_public_dist/`、systemd 配置。
-- 需要改代码 / 改前端 → 告诉用户由 i3 侧修改、构建后重新上传。
+- 需要改代码 / 改前端 / 改服务配置 → 停下来告诉用户（由 i3 修改并推送新 tag、用户 Publish 新 Release 后按 8.5 更新部署）。
 - 所有时间相关命令加 `TZ=Asia/Shanghai`。
 - 同一时刻只处理一集动画（顺序执行：下载完 → 转码完 → 放好 → 清理，再下一集）。
 
@@ -748,8 +749,8 @@ WantedBy=multi-user.target
 `【让vps上的opencode自己安装本项目的提示词】.md` 内容要点（以用户口吻给 VPS 上的 AI）：
 
 - 说明这是 AniParty 项目，文件已上传到 `<目录>`，要求它阅读 `AGENTS.md` 与 `.opencode/skills/`。
-- 要求：检查文件齐全与可执行权限；创建缺失的数据目录；初始化空 `library.json`（若不存在）；安装 / 启用 systemd 服务；启动后 `curl /api/health` 验证并报告访问地址。
-- 约束：不允许执行任何构建或安装依赖的命令；不改动已有数据与聊天记录；遇到缺权限 / 缺工具就告诉用户。
+- 要求：检查文件齐全与可执行权限；创建缺失的数据目录；初始化空 `library.json`（若不存在）；用 `AP_ADDR=127.0.0.1:61225` 安装 / 启用 systemd 服务；启动后 `curl /api/health` 验证，并提示用户自行用 nginx / Caddy 反代（不开放 61225 到公网）。
+- 约束：不执行任何源码构建；缺少 `ffmpeg` / `aria2` 时按 `docs/deploy-with-ai.md` 第 5 节安装配置（提示词里给出链接）；不改动已有数据与聊天记录；不打印 `rpc-secret`；遇到缺权限 / 做不了的事就告诉用户。
 
 ### 8.4 GitHub 与 CI/CD（已配置）
 
