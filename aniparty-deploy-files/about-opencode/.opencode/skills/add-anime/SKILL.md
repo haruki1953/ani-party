@@ -140,7 +140,7 @@ ARIA2_WAIT_TIMEOUT=3600 bash scripts/aria2_wait.sh "$GID"   # 每 10 秒打印�
 bash scripts/transcode_360p.sh "$TASK_DIR/<源文件>" "$TASK_DIR/out.mp4"
 ```
 
-- 输出大小目标：24 分钟约 **40~90MB**（默认 `medium + CRF 24` 实测约 65MB）。超了就用第 3 个参数调高 CRF（如 26）或 `MAXRATE=450k` 重跑；太小且画质差就调低 CRF（如 22）。
+- 大小只做参考：24 分钟约 **40~90MB**（默认 `medium + CRF 24` 实测约 65MB），**>100MB 或 <20MB 都接受，不要因为大小重转**（不浪费时间；理论上限 24 分钟约 117MB）。只有技术校验（高 360 / `h264` + `aac` / 有音轨 / 时长误差 < 1 秒）不过才重转。
 - **不要为了赶时间降预设**：2 核 VPS 实测 `veryfast` 并不比 `medium` 快，单集转码稳定在 11~13 分钟属正常，是主要耗时瓶颈；统一用默认 `medium`。
 - 校验：`ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height -of default=noprint_wrappers=1 "$TASK_DIR/out.mp4"` —— 高应为 360、`h264` + `aac`、有音轨（源有音轨时）、时长与源文件误差 < 1 秒；不过就重转，不要写入 `library.json`。
 - 纯音乐 / MV 用音频转码命令（见 AGENTS.md 第 5 节），输出同样用 `.mp4` 容器。
