@@ -24,6 +24,8 @@
 ```
 ani-party/
 ├─ AGENTS.md                      # 项目开发约定（i3 上的智能体读这里）
+├─ README.md                      # 项目简介、AI 部署入口与本地开发说明
+├─ CHANGELOG.md                   # 版本变更记录
 ├─ .github/workflows/release.yml  # GitHub Actions：tag 构建 + Draft Release
 ├─ docs/
 │  ├─ plan/README.md              # 完整方案
@@ -86,3 +88,5 @@ AI 会按 [`docs/deploy-with-ai.md`](docs/deploy-with-ai.md) 做这些事：
 ## 发版（维护者）
 
 推送 `v*` tag 后，GitHub Actions（`.github/workflows/release.yml`）会自动检查、构建 `linux/amd64` 发布包 `aniparty-linux-amd64.tar.gz`（附 `SHA256SUMS`），并创建一个 **Draft Release**；在 GitHub Releases 页面检查无误后点 **Publish release**，`releases/latest` 才会更新到该版本。`workflow_dispatch` 可用于试跑（只出 artifact，不建 Release）。
+
+打 tag 前先在 [`CHANGELOG.md`](CHANGELOG.md) 中把 `[Unreleased]` 改成新版本号与日期，并新建空的 `[Unreleased]` 小节；完整历史见该文件。

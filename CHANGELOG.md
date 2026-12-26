@@ -1,0 +1,58 @@
+# 更新日志
+
+本项目的版本变更记录，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号对应 Git tag 与 GitHub Release。
+
+维护约定：
+- 尚未发布的改动写在 `[Unreleased]` 下，分类使用「新增 / 变更 / 修复 / 移除 / 文档与运维」。
+- 发版打 tag 前，把 `[Unreleased]` 改为 `[版本号] - YYYY-MM-DD`，并重新建一个空的 `[Unreleased]` 小节。
+
+## [Unreleased]
+
+### 变更
+- VPS 转码默认 CRF 从 28 调整为 24，继续使用 `medium` 预设；实测 `veryfast` 并不更快，不建议降低预设。
+- 成片大小（原参考区间 40~90MB）只作参考：超过 100MB 或小于 20MB 都接受，不因大小重新转码；24 分钟理论大小上限约 117MB。
+- 每集使用独立状态目录 `tmp/<ITEM_TS>/`，保存 `meta.env`、`gid`、`source.torrent` 等，方便跨命令复用与追溯。
+
+### 文档与运维
+- 沉淀 VPS 批量补集经验：慢种不等于死种与等待策略、单集问题跳过记录而系统性故障立即停止、每集固定校验清单、Bangumi 字段交叉核对、放送日期与资源发布时间分开看。
+- 硬字幕逐集打开对应 `href` 确认 `Subtitle: HardSub`；同集多个版本（如普通版 / V2）逐个确认并保留版本信息。
+- 新增 VPS 侧持久记忆目录 `ap-ai-memory/`（`preferences.md` / `issues.md` / `worklog.md`），不在发布包内，更新部署不覆盖。
+
+## [v0.1.2] - 2026-12-26
+
+### 文档与运维
+- 完善 ANi 硬字幕优先与 `.torrent` 下载约定：硬字幕需用发布页 `Subtitle: HardSub` 确认，下载优先 `.torrent` + `aria2.addTorrent`，磁力仅作为最后兜底。
+- 部署时 aria2 配置补齐 `rpc-allow-origin-all=true`，支持本地浏览器经 SSH 端口映射用 AriaNg 跨域访问。
+
+## [v0.1.1] - 2026-12-25
+
+### 文档与运维
+- 完善 VPS 部署手册与 AI 运维约定（`docs/deploy-with-ai.md`、`about-opencode/AGENTS.md`）。
+- README 的 VPS AI 部署提示词直接附上部署手册链接。
+
+## [v0.1.0] - 2026-12-25
+
+首个正式版本。
+
+### 新增
+- **后端（Go 单二进制）**：静态托管与 Range 请求、`/api/library`、`/api/health`、WebSocket 聊天室（历史补发最近 200 条、追加写入 `chat.jsonl`、限流、多标签页顶号只读）、在线用户与观看进度广播；附带 httptest 测试。
+- **前端（Vue 3 + TypeScript + Vite）**：番剧库卡片网格、播放页（视频 + 信息卡 + 选集 / 曲目）、全局聊天室、在线用户列表与「同看」、明暗主题、新消息提醒（提示音 / 桌面通知 / 标题未读）、设置对话框、本地视频缓存、可选前端访问口令页。
+- **设置项**：进入列表立即播放、播放内容列宽度、播完行为（暂停 / 单集循环 / 自动下一集 / 列表循环 / 随机播放）。
+- **访问口令**：`index.html` 可配置 SHA-256 口令与口令页底部提示语 `__AP_ACCESS_NOTE__`。
+- **部署与发布**：VPS 部署文件（`about-opencode/` 的 AGENTS、skills、aria2 / 转码脚本、systemd 模板）、本地发布包构建脚本 `scripts/build-release.ps1`、AI 部署与更新手册。
+- **CI/CD**：GitHub Actions 在 `v*` tag 上自动检查、构建 linux/amd64 发布包并创建 Draft Release；支持 `workflow_dispatch` 试跑。
+- **文档**：完整设计方案 `docs/plan/README.md`、项目 README、开发约定 `AGENTS.md`。
+
+### 变更
+- 默认端口统一为 `61225`；顶栏仅覆盖左侧主区域，右侧聊天栏上下贯通。
+- 聊天输入区改为无边框底色直接输入；在线用户条目改为上下两排并放宽进度条。
+- 设置对话框改为固定头部 + 中间滚动区 + 固定底栏。
+
+### 修复
+- 同一用户多标签页被顶号后，旧页面不再重连。
+- 补齐 `data-*` 自定义变体，修复开关与单选框样式不生效。
+
+[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.2...main
+[v0.1.2]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.2
+[v0.1.1]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.1
+[v0.1.0]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.0

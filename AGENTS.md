@@ -17,6 +17,7 @@
 ani-party/
 ├─ AGENTS.md                      # 本文件（i3 开发用）
 ├─ README.md                      # 项目简介、AI 部署入口与本地开发说明
+├─ CHANGELOG.md                   # 版本变更记录（发版前更新）
 ├─ .gitattributes                 # 统一 LF 换行
 ├─ .github/workflows/release.yml  # GitHub Actions：tag 自动检查 / 构建 / 创建 Draft Release
 ├─ docs/
@@ -76,6 +77,7 @@ go test ./...
 - `workflow_dispatch` 只试跑检查 / 构建并上传 Actions artifact（`VERSION` 为 `dev-<sha>`），不创建 Release。
 - workflow 不引用 secrets、不注入访问口令：直接使用 `aniparty-ui-vue3/index.html` 已提交的 `__AP_ACCESS_HASH__` / `__AP_ACCESS_NOTE__`；要启用口令就在打 tag 前改好并提交。
 - 部署：README 的「在 VPS 上用 AI 部署」入口 + `docs/deploy-with-ai.md`，AI 从 Release 下载安装 / 更新，不在 VPS 上构建。
+- 发版前更新 `CHANGELOG.md`：把 `[Unreleased]` 改为版本号 + 日期，并新建空的 `[Unreleased]` 小节。
 
 ### 本地构建发布包（离线备选，在仓库根目录）
 
