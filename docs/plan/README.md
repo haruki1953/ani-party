@@ -109,14 +109,15 @@ aniparty1225/
 ├─ VERSION                    # 发布版本（如 v0.1.0；GitHub Release 包自带，本地脚本构建时可能没有）
 ├─ ap_public_data/library.json
 ├─ ap_public_file/media/...
+├─ ap-ai-memory/               # AI 持久记忆（preferences.md / issues.md / worklog.md；不在发布包内，更新部署不覆盖）
 ├─ ap_data/chat.jsonl
-├─ tmp/                       # aria2 下载 & 转码临时文件（不对外托管，用完清理）
-├─ AGENTS.md                  # ← about-opencode/AGENTS.md
-├─ .opencode/skills/...       # ← about-opencode/.opencode/skills/...
-└─ scripts/                   # ← about-opencode/scripts/...
+├─ tmp/                        # aria2 下载 & 转码临时文件（不对外托管，每集独立子目录，成功后清理）
+├─ AGENTS.md                   # ← about-opencode/AGENTS.md
+├─ .opencode/skills/...        # ← about-opencode/.opencode/skills/...
+└─ scripts/                    # ← about-opencode/scripts/...
 ```
 
-`ap_data/`、`tmp/`、`AGENTS.md`、`.opencode/`、`scripts/`、二进制本身都不经 HTTP 暴露。
+`ap_data/`、`ap-ai-memory/`、`tmp/`、`AGENTS.md`、`.opencode/`、`scripts/`、二进制本身都不经 HTTP 暴露。
 
 ## 4. 数据规范
 
@@ -581,10 +582,13 @@ aniparty-ui-vue3/
 
 - 假定已有：`opencode`、`aria2c`（已配置开机自启与 JSON-RPC）、`ffmpeg`、`ffprobe`、`curl`、`bash` 及常规 coreutils。
 - **永远不执行构建、不安装依赖**：不许 `go`、`node`、`pnpm`、`pip`、`apt`、编译等；缺工具就告诉用户。首次部署与更新部署不属于日常维护，按 8.5（`docs/deploy-with-ai.md`）单独执行，不套用本节的安装限制。
-- 只允许写：`ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`。不碰 `ap_data/`（聊天记录）、`aniparty-server`、`ap_public_dist/`、systemd 配置。
+- 只允许写：`ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`、`ap-ai-memory/`。不碰 `ap_data/`（聊天记录）、`aniparty-server`、`ap_public_dist/`、systemd 配置。
 - 需要改代码 / 改前端 / 改服务配置 → 停下来告诉用户（由 i3 修改并推送新 tag、用户 Publish 新 Release 后按 8.5 更新部署）。
 - 所有时间相关命令加 `TZ=Asia/Shanghai`。
 - 同一时刻只处理一集动画（顺序执行：下载完 → 转码完 → 放好 → 清理，再下一集）。
+- **批次容错**：整批更新时单集意外问题（无硬字幕资源、种子拿不到、下载 / 转码失败、校验不过）跳过并记录到 `ap-ai-memory/issues.md`，继续后续集，整批结束统一汇报；系统性问题（aria2 RPC 多次重试仍不可用、磁盘满、工具缺失）立即停止整批并汇报。
+- **每集独立状态目录** `tmp/<ITEM_TS>/`：保存 `meta.env`（可 `source` 的环境变量）、`gid`、`source.torrent` 等，出问题可追溯、避免重复输入；成功后删除并清理 aria2 记录。
+- **持久记忆** `ap-ai-memory/`：`preferences.md`（用户偏好与长期约定）、`issues.md`（意外问题）、`worklog.md`（工作记录）；任务前先读、结束后按 `Asia/Shanghai` 日期追加（只追加不改写旧内容，不写密钥 / 聊天内容）；该目录不在发布包里，更新部署不会覆盖。
 
 ### 7.2 aria2 下载
 
@@ -609,7 +613,9 @@ aniparty-ui-vue3/
 }
 ```
 
-- `scripts/aria2_wait.sh <gid> [间隔秒=10]`：循环调用 `aria2.tellStatus`（字段 `gid,status,completedLength,totalLength,files,followedBy,errorMessage`），每 10 秒打印一次进度；`followedBy` 非空时切换到后续 gid 继续等；`complete` 退出码 0，`error`/`removed` 退出码 1。支持 `ARIA2_WAIT_TIMEOUT` 环境变量限制等待秒数（磁力兜底时设 `180`）。
+- `scripts/aria2_wait.sh <gid> [间隔秒=10]`：循环调用 `aria2.tellStatus`（字段 `gid,status,completedLength,totalLength,files,followedBy,errorMessage`），每 10 秒打印一次进度；`followedBy` 非空时切换到后续 gid 继续等；`complete` 退出码 0，`error`/`removed` 退出码 1。支持 `ARIA2_WAIT_TIMEOUT` 环境变量限制等待秒数（磁力兜底时设 `180`，BT 单集用 `3600`）。**脚本保持现状不改**，停滞判断由 AI 结合 `tellStatus` 完成：
+  - 慢种不等于死种：BT 速度波动大（快的 1 分钟，慢的十几分钟），进度持续增长就继续等；超过 1 小时且离完成很远，或进度长时间不增长时才干预（换源 / 跳过）。
+  - 退出码非 0 时用 `tellStatus` 区分：任务 `error`/`removed` → 跳过并记录；超时但仍 `active` 且有进度 → 记录进度后再等一轮；RPC 请求失败 → 重试几次仍不可用按系统性故障停止整批。
 - 结束后：`aria2.remove(gid)`（若仍 active）→ `aria2.removeDownloadResult(gid)`。
 - 优先选单集种子；遇到整季合集时用 `aria2.addTorrent` 带 `"pause":"true"` 添加，再用 `select-file` 只下载需要的集后 `unpause`，避免浪费磁盘和流量。
 - 封面不用 aria2，用 `curl -L --fail -o` 下载后压缩。
@@ -617,6 +623,7 @@ aniparty-ui-vue3/
 ### 7.3 选片规则（ANi 优先 + 硬字幕）
 
 - 用户长期看 ANi 字幕组的版本：**硬字幕优先选 `[ANi]`**（常见 Baha WEB-DL、1080P、繁体中文 CHT、AVC + AAC、MP4 单集种子）。ANi 标题通常不含 `内嵌` / `硬字幕`，不能按标题关键词直接排除；必须打开其 `href` 发布页，确认简介里有 `Subtitle: HardSub` 才算硬字幕。
+- **逐集确认**：同一字幕组、同一番组上一集是硬字幕不能推断这一集也是，每集都要打开对应 `href` 确认。同一集有普通版、V2 等多个版本时逐个看发布页，选确认有 `Subtitle: HardSub` 的版本（实例：第 4 话普通版无 `Subtitle: HardSub`，V2 版有），并在 `sourceTitle` 保留版本信息。
 - 只有 ANi 没有该集资源、发布页无法确认硬字幕、或用户另有要求时，才改用其他硬字幕组，并在汇报里说明。其他组资源标题通常含 `内嵌`、`硬字幕`、`简体内嵌`、`简日内嵌`、`简繁内嵌`、`繁体内嵌` 等字样。
 - **注意区分**：`内封` / `外挂` / `软字幕` / `RAW` / `生肉` / `无字幕` 都是软字幕或无字幕，不要选。
 - 同一番组后续补集优先沿用已有 `items[].sourceGroup`（尤其 ANi），保持字幕与版本一致。
@@ -631,15 +638,15 @@ aniparty-ui-vue3/
 ffmpeg -y -i "$IN" \
   -map 0:v:0 -map 0:a:0? -sn -dn \
   -vf "scale=-2:360:flags=bicubic" \
-  -c:v libx264 -preset medium -crf 28 -maxrate 550k -bufsize 1100k -pix_fmt yuv420p \
+  -c:v libx264 -preset medium -crf 24 -maxrate 550k -bufsize 1100k -pix_fmt yuv420p \
   -c:a aac -b:a 96k -ac 2 \
   -movflags +faststart \
   "$OUT"
 ```
 
 - `-sn` 丢弃字幕流（硬字幕已经在画面里）；`-map 0:a:0?` 表示无音轨也不报错。
-- 目标：24 分钟一集约 40 ~ 90 MB；超出就调高 CRF / 降 maxrate，明显偏小且质量差就调低 CRF。
-- `-preset medium` 在 2 核 VPS 上如果太慢可改 `veryfast`（同画质文件略大，可适当降 CRF）。
+- 目标：24 分钟一集约 40 ~ 90 MB（`medium + CRF 24` 实测约 65MB，画质更有保障）；超出就调高 CRF（如 26）/ 降 maxrate，明显偏小且质量差就调低 CRF（如 22）。
+- **不要降预设**：2 核 VPS 实测 `veryfast` 并不比 `medium` 快（单集都约 11 分钟），统一用 `medium`；单集转码稳定在 11~13 分钟属正常，转码是最大瓶颈（比下载慢得多）。
 - 用 `ffprobe` 校验输出：时长与源一致（误差 < 1 秒）、分辨率高 360、编码 h264 + aac、有音轨（源有音轨时）。
 - 纯音乐 / 音频：`ffmpeg -y -i "$IN" -vn -c:a aac -b:a 128k -ac 2 -movflags +faststart "$OUT.mp4"`。
 
@@ -656,31 +663,31 @@ ffmpeg -y -i tmp/cover_src.jpg -vf "scale=320:-2" -q:v 6 "cover-<时间戳>.jpg"
 ### 7.6 工作流一：添加动画（skill `add-anime`）
 
 1. 从用户话语中确定动画名称（或 Bangumi 链接 / ID）。
-2. **查 Bangumi**（`api.bgm.tv`，请求带 `User-Agent`）：搜索条目（type=2 动画），取 `id`、中文名 / 原名、简介、封面、放送日期、集数、放送星期等，写入 `links`（Bangumi 条目页）。具体接口字段以实际返回为准。
-3. **查 AnimeGarden**（`animes.garden`）搜索资源（不要用 `keywords=内嵌` 过滤掉 ANi），按 7.3 先找 `[ANi]` 并用 `href` 发布页确认 `Subtitle: HardSub`，不够再选其他硬字幕组，选定要下载的集与种子。
-4. 生成命名：当前时间戳、清洗后的标题；在 `ap_public_file/media/` 下确定目录名 `<时间戳>-<标题>`。
-5. 从发布页获取 `.torrent` 直链，带 UA / Referer 下载并校验后通过 `aria2.addTorrent` 下载到 `tmp/<itemId>/`（options 带 `seed-time=0`、`seed-ratio=0.0`），运行 `scripts/aria2_wait.sh` 等待完成，清理 aria2 任务记录。用户可能指定先做最新集再补其他集。
-6. 确认下载文件（单集种子可能含多个文件，挑出正片文件），用 `scripts/transcode_360p.sh` 转 360p 到 `tmp/`，`ffprobe` 校验并取时长。
+2. **查 Bangumi**（`api.bgm.tv`，请求带 `User-Agent`）：搜索条目（type=2 动画），取 `id`、中文名 / 原名、简介、封面、放送日期、集数、放送星期等，写入 `links`（Bangumi 条目页）。具体接口字段以实际返回为准。`total_episodes` 不能盲信，要与 `eps`、分集列表、infobox 的「话数」交叉核对（实例：`total_episodes=16` 但其余都是 12，按 12 记），冲突时在汇报里说明；放送日期与资源发布时间分开看，已放送但暂无资源时 `status` 保持 `airing`。
+3. **查 AnimeGarden**（`animes.garden`）搜索资源（不要用 `keywords=内嵌` 过滤掉 ANi），按 7.3 先找 `[ANi]` 并**逐集**用对应 `href` 确认 `Subtitle: HardSub`（同集多版本如普通版 / V2 逐个确认，选确认有硬字幕的版本；上一集是硬字幕不能推断本集），不够再选其他硬字幕组，选定要下载的集与种子。
+4. 生成命名：当前时间戳、清洗后的标题；在 `ap_public_file/media/` 下确定目录名 `<时间戳>-<标题>`；创建每集独立状态目录 `tmp/<ITEM_TS>/`，写 `meta.env`（`ITEM_TS`、`EP`、`HREF`、`TORRENT_URL`、`SOURCE_GROUP`、`SOURCE_TITLE` 等），后续每个新 shell 先 `source` 它。
+5. 从发布页获取 `.torrent` 直链，带 UA / Referer 下载并校验后通过 `aria2.addTorrent` 下载到 `tmp/<itemId>/`（options 带 `seed-time=0`、`seed-ratio=0.0`），gid 写入 `gid` 与 `meta.env`，用 `ARIA2_WAIT_TIMEOUT=3600 bash scripts/aria2_wait.sh <gid>` 等待完成，清理 aria2 任务记录。慢种不等于死种（见 7.2）。用户可能指定先做最新集再补其他集。
+6. 确认下载文件（单集种子可能含多个文件，挑出正片文件），用 `scripts/transcode_360p.sh` 转 360p 到 `tmp/`（默认 `medium + CRF 24`），`ffprobe` 校验并取时长。
 7. `curl` 下载封面 → 压缩 → 命名 `cover-<时间戳>.jpg` 放入该番剧目录。
-8. 把成片按规则重命名放入番剧目录（先放入临时名再 `mv` 到最终名，避免暴露半成品）。
-9. 原子更新 `library.json`（临时文件 + `mv`）：不存在则新建 playlist（含 `bgmId`、`status`、`airWeekday`、`totalEpisodes` 等），存在则追加 item，并在 item 中尽量记录可选 `sourceGroup` / `sourceTitle`。
-10. 删除 `tmp/<itemId>/` 原始文件与临时文件。
-11. 验证：`curl -s http://127.0.0.1:61225/api/library` 能看到新条目；对视频 URL 发 `HEAD` 请求确认 200 / 206。最后用中文向用户汇报（番剧、集数、字幕组 / 资源标题 / 大小、成片大小与时长、存放路径、失败尝试与原因）。
+8. 把成片按规则重命名放入番剧目录（先确认目标文件不存在，先放入临时名再 `mv` 到最终名，避免暴露半成品）。
+9. 原子更新 `library.json`（临时文件 + `mv`）：不存在则新建 playlist（含 `bgmId`、`status`、`airWeekday`、`totalEpisodes` 等），存在则追加 item（同一 playlist 内不允许重复 `episode`），并在 item 中尽量记录可选 `sourceGroup` / `sourceTitle`。
+10. 固定校验：成片高 360 / `h264` + `aac` / 有音轨 / 时长误差 < 1 秒、JSON 合法且无重复集、`/api/library` 返回正确、HEAD 返回 200；成功后删除 `tmp/<itemId>/`（含 `meta.env`、`gid`、`source.torrent`）；失败残留保留到汇报并列出路径。
+11. 最后用中文向用户汇报（番剧、集数、字幕组 / 资源标题 / 大小、成片大小与时长、存放路径、跳过 / 失败尝试与原因），并把要点追加到 `ap-ai-memory/`（见 7.1）。
 
 ### 7.7 工作流二：跟进番剧更新（skill `update-anime`）
 
-1. 读 `library.json`，筛选 `status == "airing"` 的 playlist。
+1. 读 `library.json`，筛选 `status == "airing"` 的 playlist；同时读 `ap-ai-memory/` 里与本番组 / 用户偏好相关的记录。
 2. 为减少无效请求：默认只查 `airWeekday` 等于今天或昨天（或为 null）的条目；用户明确说「全部检查」时查全部 `airing`。
-3. 对每个候选：查 Bangumi 最新集数 / 是否完结；用 AnimeGarden 搜索新集资源（同样 ANi 优先，用 `href` 确认 `Subtitle: HardSub`；沿用已有 `items[].sourceGroup`）；与 `items[].episode` 比较。
-4. 有新集 → 按 7.6 的第 4~11 步（单集、顺序；用户可指定先做最新集再补其他集）下载转码并追加到 `library.json`，item 尽量带 `sourceGroup` / `sourceTitle`。
-5. 若 Bangumi 显示已完结或集数已满 → 把 `status` 改为 `finished`。
-6. 汇总汇报：哪些番有新集并已处理（含字幕组 / 资源大小 / 成片大小与时长）、哪些没有、哪些已标记完结、失败项及原因。
+3. 对每个候选：查 Bangumi 最新集数 / 是否完结（`total_episodes` 与 `eps`、分集列表、infobox 交叉核对；放送日期 ≠ 资源发布时间）；用 AnimeGarden 搜索新集资源（同样 ANi 优先，**逐集**用对应 `href` 确认 `Subtitle: HardSub`，同集多版本如 V2 逐个确认；沿用已有 `items[].sourceGroup`）；与 `items[].episode` 比较。
+4. 有新集 → 按 7.6 的第 4~11 步（单集、顺序；用户可指定先做最新集再补其他集）下载转码并追加到 `library.json`，item 尽量带 `sourceGroup` / `sourceTitle`。**批次容错**：单集问题（无硬字幕资源、种子拿不到、失败、校验不过）跳过并记入 `ap-ai-memory/issues.md`，继续后续集，不中断整批；系统性问题（RPC 多次重试不可用、磁盘满、工具缺失）立即停止整批并汇报。
+5. 若 Bangumi 明确已完结或（交叉核对后的）总集数已满 → 把 `status` 改为 `finished`；仅过了放送日但暂无资源时保持 `airing`，记录「已放送暂无资源」。
+6. 工作记录追加到 `ap-ai-memory/worklog.md`，汇总汇报：哪些番有新集并已处理（含字幕组 / 资源大小 / 成片大小与时长 / 耗时）、哪些没有、哪些已标记完结、跳过与失败项及原因（含残留 `tmp/<ITEM_TS>/` 路径）、Bangumi 字段冲突等异常。
 
 ### 7.8 脚本与 SKILL 文件
 
-- `about-opencode/scripts/aria2_wait.sh`：见 7.2，仅依赖 `bash`、`curl`、常见文本处理工具（不依赖 jq；用简单 grep/sed 解析即可，若 VPS 有 jq 可优先使用但需探测）。
-- `about-opencode/scripts/transcode_360p.sh`：见 7.4，参数 `输入 输出`，内部校验输入存在，结束后用 `ffprobe` 打印输出信息。
-- `about-opencode/.opencode/skills/add-anime/SKILL.md`、`update-anime/SKILL.md`：写清楚触发条件、步骤、上述常量与命令模板、`/path/to/aniparty1225` 的相对路径约定（以 skill 所在应用根目录为准）、出错处理。
+- `about-opencode/scripts/aria2_wait.sh`：见 7.2，仅依赖 `bash`、`curl`、常见文本处理工具（不依赖 jq；用简单 grep/sed 解析即可，若 VPS 有 jq 可优先使用但需探测）。**保持现状不改**：不改轮询 / 解析逻辑，超时与停滞判断由 AI 用 `ARIA2_WAIT_TIMEOUT` + `tellStatus` 完成，降低脚本出错风险。
+- `about-opencode/scripts/transcode_360p.sh`：见 7.4，参数 `输入 输出 [crf=24]`，默认 `medium + CRF 24`（不再推荐 `veryfast`），内部校验输入存在，结束后用 `ffprobe` 打印输出信息。
+- `about-opencode/.opencode/skills/add-anime/SKILL.md`、`update-anime/SKILL.md`：写清楚触发条件、步骤、上述常量与命令模板、`/path/to/aniparty1225` 的相对路径约定（以 skill 所在应用根目录为准）、每集 `tmp/<ITEM_TS>/` 状态文件（`meta.env` / `gid` / `source.torrent`）、逐集校验、批次容错（跳过并记录 vs 系统性停止）、`ap-ai-memory/` 读写约定与出错处理。
 
 ## 8. 部署
 
@@ -770,7 +777,7 @@ WantedBy=multi-user.target
 - 检查与构建（`ubuntu-latest`；Node 22 + pnpm 10.8.1；Go 版本从 `aniparty-server-go/go.mod` 读取）：
   - 前端：`pnpm install --frozen-lockfile`、`pnpm type-check`、`pnpm build`（输出到 `aniparty-server-go/ap_public_dist`）。
   - 后端：`go vet ./...`、`go test ./...`、`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w"`。
-  - 组装发布目录：`aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`（= tag 或 `dev-<sha>`）；按 `scripts=755`、属主 `0:0` 打成 `aniparty-linux-amd64.tar.gz`，生成 `SHA256SUMS`；**不含任何数据目录**（workflow 步骤内校验目录名与 `chat.jsonl`）。
+  - 组装发布目录：`aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`（= tag 或 `dev-<sha>`）；按 `scripts=755`、属主 `0:0` 打成 `aniparty-linux-amd64.tar.gz`，生成 `SHA256SUMS`；**不含任何数据目录**（`ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`、`ap-ai-memory/`，workflow 步骤内校验目录名与 `chat.jsonl`）。
   - 附件用固定文件名，方便 `https://github.com/haruki1953/ani-party/releases/latest/download/aniparty-linux-amd64.tar.gz` 直链（`latest` 只指向已 Publish 的正式 Release）。
 - 访问口令：workflow 不引用 secrets、不注入 `__AP_ACCESS_HASH__` / `__AP_ACCESS_NOTE__`，直接使用仓库 `aniparty-ui-vue3/index.html` 中已提交的值（当前为空）；要启用口令就在打 tag 前改好并提交。
 - 本地 `scripts/build-release.ps1` 保留为离线兜底；发布包只含程序文件，不自动部署 VPS。
@@ -781,11 +788,11 @@ WantedBy=multi-user.target
 - `docs/deploy-with-ai.md` 要点：
   - 只从 GitHub Release 下载预构建包，用 `SHA256SUMS` 校验后解压；VPS 上禁止任何源码构建，也不装 Go / Node 等开发环境。
   - 默认应用目录 `/opt/aniparty`、运行用户 = 当前用户（VPS 上 opencode 是 root 就用 root）、systemd 服务 `aniparty`、`Environment=AP_ADDR=127.0.0.1:61225`（只监听本机）。
-  - 创建缺失的数据目录；仅 `library.json` 不存在时创建空库；绝不覆盖已有 `library.json`、`ap_public_file/`、`ap_data/`、`tmp/`。
+  - 创建缺失的数据目录（`ap_public_data ap_public_file/media ap_data tmp ap-ai-memory`）；仅 `library.json` 不存在时创建空库；绝不覆盖已有 `library.json`、`ap_public_file/`、`ap_data/`、`tmp/`、`ap-ai-memory/`（`ap-ai-memory/` 是 VPS 侧 AI 的持久记忆目录：偏好 / 意外问题 / 工作记录，不在发布包内，更新部署不覆盖）。
   - 不配置 nginx / 域名 / HTTPS / 云安全组，由自然人自行反代到 `127.0.0.1:61225`（文档提示 `/ws` 需要 WebSocket Upgrade 头、`/file/` 建议关闭缓冲并保留 Range）。
   - 按需检查并安装配置 `ffmpeg` / `ffprobe` / `aria2`：用系统包管理器安装；aria2 在 `~/.aria2/aria2.conf` 配 `enable-rpc=true`、`rpc-listen-all=false`、`rpc-allow-origin-all=true`、`rpc-listen-port=6800`、`rpc-secret`（600 权限）并常驻 systemd（与 skills / `aria2_wait.sh` 读取的路径与端口一致）；已有配置只补缺失项（含 `rpc-allow-origin-all=true`）并 `systemctl restart aria2`，不更换已有 `rpc-secret`；`rpc-allow-origin-all=true` 用于本地浏览器 AriaNg 经 SSH 端口映射跨域访问；不打印 `rpc-secret`。
   - 需要 root / sudo 而没有权限、安装失败、GitHub 不通时：输出命令清单或让用户手动下载，不假装修好。
-  - 更新部署：下载校验后 `tar --no-same-owner -xzf ... -C "$APP_DIR"` 覆盖程序文件（不含数据目录），`systemctl restart aniparty` 并健康检查；用 `VERSION` 对比版本。
+  - 更新部署：下载校验后 `tar --no-same-owner -xzf ... -C "$APP_DIR"` 覆盖程序文件（不含数据目录，也不含 `ap-ai-memory/`），`systemctl restart aniparty` 并健康检查；用 `VERSION` 对比版本。
 - 与 8.3 的关系：8.3 的提示词对应「人工把本地构建的 release 上传到 VPS」的离线方式；8.5 是公开部署 / 更新的推荐方式，两者共存。
 
 ## 9. AGENTS.md 规划
@@ -816,7 +823,7 @@ WantedBy=multi-user.target
 
 - 角色：你是 AniParty 的维护者，负责添加动画、跟进更新、修改 `library.json` 等日常维护。
 - 路径说明：以本文件所在目录为应用根目录，`ap_public_data/`、`ap_public_file/media/`、`tmp/` 等相对路径。
-- 硬规则：不构建、不装依赖、不装工具；只写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`；不动 `ap_data/`、`ap_public_dist/`、二进制、systemd、aria2 配置。
+- 硬规则：不构建、不装依赖、不装工具；只写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`、`ap-ai-memory/`；不动 `ap_data/`、`ap_public_dist/`、二进制、systemd、aria2 配置。每集 `tmp/<ITEM_TS>/` 保存 `meta.env` / `gid` / `source.torrent`；批次容错（单集跳过记录、系统性停止）；任务前后读写 `ap-ai-memory/`。
 - 用户偏好：硬字幕优先 `[ANi]`（用 `href` 发布页 `Subtitle: HardSub` 确认，其他硬字幕组兜底并说明）、同一番组沿用原字幕组、下载优先 `.torrent` + `aria2.addTorrent`（磁力仅最后兜底且 3 分钟 `0.0MB` 即清理换源）、一次只处理一集、完成后中文汇报字幕组 / 资源 / 成片 / 路径 / 失败原因。
 - 数据与命名规范摘要（详见 `docs/plan` 中的约定，AGENTS.md 里要自包含关键部分：目录 / 文件命名、library.json 字段含可选 `sourceGroup` / `sourceTitle`、原子写入、时区）。
 - 工具用法：aria2 JSON-RPC（地址、token 来源、`addTorrent`、`seed-time=0`、清理任务）、`scripts/aria2_wait.sh`、`scripts/transcode_360p.sh`、ffmpeg 基准参数、封面压缩。

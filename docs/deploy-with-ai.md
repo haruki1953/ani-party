@@ -8,7 +8,7 @@
 ## 0. 硬性约束
 
 1. **只使用 GitHub Release 的预构建包**。VPS 上禁止任何构建：不要 `git clone` 后构建，不要安装 Go / Node / pnpm / npm / pip / 编译器等开发工具链。
-2. **绝不覆盖或删除已有数据**：`ap_public_data/library.json`（仅首次不存在时创建空库）、`ap_public_file/media/`、`ap_data/`（`chat.jsonl` 永不删改）、`tmp/` 里已有的内容都保留。不要从仓库复制 `library.json`（可能带本地预览数据）。
+2. **绝不覆盖或删除已有数据**：`ap_public_data/library.json`（仅首次不存在时创建空库）、`ap_public_file/media/`、`ap_data/`（`chat.jsonl` 永不删改）、`tmp/`、`ap-ai-memory/`（VPS 侧 AI 的持久记忆：偏好 / 意外问题 / 工作记录）里已有的内容都保留。不要从仓库复制 `library.json`（可能带本地预览数据）。
 3. **不配置 nginx / 域名 / HTTPS / 证书 / 云安全组**。后端只监听 `127.0.0.1:61225`；对外访问由用户自己的 nginx / Caddy 反代，完成后提醒用户即可。
 4. 需要 root 的操作（写 systemd、装系统包）：当前用户是 root 或有 `sudo` 就执行；没有权限时输出准确命令清单让用户执行，不要假装修好。
 5. 不要把 `rpc-secret` 等密钥打印到汇报里，不要把密钥写进仓库。
@@ -84,13 +84,15 @@ rm -rf "$TMP_DIR"
 ```bash
 APP_DIR="${APP_DIR:-/opt/aniparty}"
 cd "$APP_DIR"
-mkdir -p ap_public_data ap_public_file/media ap_data tmp
+mkdir -p ap_public_data ap_public_file/media ap_data tmp ap-ai-memory
 if [ ! -f ap_public_data/library.json ]; then
   now="$(TZ=Asia/Shanghai date +%Y-%m-%dT%H:%M:%S+08:00)"
   printf '{"version":1,"updatedAt":"%s","playlists":[]}\n' "$now" > ap_public_data/library.json.tmp
   mv ap_public_data/library.json.tmp ap_public_data/library.json
 fi
 ```
+
+- `ap-ai-memory/` 是部署后 AI 日常维护用的持久记忆目录（`preferences.md` / `issues.md` / `worklog.md`，由 AI 按应用根目录 `AGENTS.md` 自行创建和追加），不在发布包内；已有内容不要覆盖或删除。
 
 - 发布包里的前端访问口令（如果启用了）已由构建写入 `ap_public_dist/index.html`，不需要也不会去改它。
 
@@ -286,7 +288,7 @@ curl -fsS -D - -o /dev/null http://127.0.0.1:6800/jsonrpc \
    cat "$APP_DIR/VERSION"
    ```
 
-   发布包只包含 `aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`；**不要**手动删除或覆盖 `ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`。
+   发布包只包含 `aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`；**不要**手动删除或覆盖 `ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`、`ap-ai-memory/`。
 
 4. 重启并验证：
 
@@ -304,7 +306,7 @@ curl -fsS -D - -o /dev/null http://127.0.0.1:6800/jsonrpc \
 ## 8. 明确不要做的事
 
 - 不在 VPS 上构建、不装 Go / Node / pnpm 等开发环境、不从源码运行、不用 `git clone` 的源码当发布包。
-- 不修改或删除 `ap_public_data/`（已有 `library.json` 除了日常维护流程外不重写）、`ap_public_file/`、`ap_data/`、`tmp/` 中已有数据。
+- 不修改或删除 `ap_public_data/`（已有 `library.json` 除了日常维护流程外不重写）、`ap_public_file/`、`ap_data/`、`tmp/`、`ap-ai-memory/` 中已有数据。
 - 不修改 `ap_public_dist/index.html` 里的访问口令 / 备注配置（已由构建确定）。
 - 不配置 nginx / 域名 / HTTPS / 证书，不改云安全组，不把监听地址改成 `0.0.0.0`。
 - 不打印、不记录任何 `rpc-secret` 等密钥。

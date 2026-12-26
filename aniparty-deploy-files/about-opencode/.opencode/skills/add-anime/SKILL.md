@@ -38,9 +38,9 @@ curl -sS -A "$UA" 'https://api.bgm.tv/v0/subjects/543360'
 - `name_cn`（空则用 `name`）→ `title`，`name` → `originalTitle`
 - `summary` → `description`
 - `images.large` / `images.common` → 封面下载地址
-- `eps` / `total_episodes` → `totalEpisodes`
+- `eps` / `total_episodes` → `totalEpisodes`：**不能只信 `total_episodes`**，要与 `eps`、分集列表、infobox 的「话数」交叉核对（实例：`total_episodes` 返回 16，但 `eps` / 分集列表 / infobox 都是 12，应按 12 记）；冲突时取可信值并在汇报中说明
 - 放送星期 → `airWeekday`，统一换算成 ISO：`1`=周一 … `7`=周日（Bangumi 返回的星期数字含义先打印确认再换算；未知填 `null`）
-- 放送状态：连载中填 `"airing"`，已完结填 `"finished"`，不确定填 `"unknown"`
+- 放送状态：连载中填 `"airing"`，已完结填 `"finished"`，不确定填 `"unknown"`。**放送日期不等于资源发布时间**：已到放送日但搜不到熟肉时按 `"airing"` 记，稍后或下次巡查再补，不要当成完结
 
 `links` 至少写 Bangumi 条目页：`https://bgm.tv/subject/<bgmId>`。
 
@@ -68,7 +68,7 @@ curl -sS -G 'https://api.animes.garden/resources' \
 **筛选规则（ANi 优先，再选其他硬字幕组）**
 
 - **优先选 `[ANi]`**：在 `resources[]` 里找 `fansub` / `publisher` / 标题含 `ANi` 的资源（常见特征：Baha WEB-DL、1080P、繁体中文 CHT、AVC + AAC、MP4 单集种子）。
-- **ANi 必须验证发布页**：ANi 标题通常不含 `内嵌` / `硬字幕`，不能按标题关键词直接排除。用 `href` 打开其发布页（如 `curl -sS -L -A "haruki1953/ani-party (opencode on VPS)" -e 'https://animes.garden/' "<href>"`），确认简介里有 `Subtitle: HardSub` 才算硬字幕。
+- **ANi 必须逐集验证发布页**：ANi 标题通常不含 `内嵌` / `硬字幕`，不能按标题关键词直接排除。**每一集**都要用自己对应的 `href` 打开发布页（如 `curl -sS -L -A "haruki1953/ani-party (opencode on VPS)" -e 'https://animes.garden/' "<href>"`），确认简介里有 `Subtitle: HardSub` 才算硬字幕。**同一字幕组、同一番组上一集是硬字幕，不能推断这一集也是**；同一集有普通版、V2 等多个版本时逐个看发布页，选确认有 `Subtitle: HardSub` 的版本（如第 4 话普通版没有、V2 有，就选 V2），并在 `sourceTitle` 里保留版本信息。
 - **其他硬字幕组**：标题必须含 `内嵌` 或 `硬字幕`（如 `简日内嵌`、`简繁日内嵌`、`繁日内嵌`、`简体内嵌`、`简繁内嵌`）；排除 `内封`、`外挂`、`软字幕`、`RAW`、`生肉`、`无字幕`（`内嵌` ≠ `内封`，务必看清）。只有 ANi 没有该集资源、发布页无法确认硬字幕、或用户另有要求时，才改用其他硬字幕组，并在汇报里说明。
 - 匹配目标集数：从标题识别集数（`[12]`、`- 12`、`第12话`、`S01E12` 等）。
 - 优先级：**单集种子 > 合集**；`1080p` 优先；做种 / 发布较新、字幕组稳定、体积合理的优先。合集（如 `01-12 合集`）只有没有单集硬字幕资源时才选，且下载时只取目标集（见第 4 步）。同一番组已有 `items[].sourceGroup` 时优先沿用该字幕组。
@@ -87,6 +87,17 @@ TASK_DIR="${APP_DIR}/tmp/${ITEM_TS}"
 mkdir -p "$TASK_DIR"
 UA="haruki1953/ani-party (opencode on VPS)"
 
+# 保存本集状态，之后每个新 shell 先 source 它，避免重复输入标题 / 链接：
+cat > "$TASK_DIR/meta.env" <<EOF
+ITEM_TS=${ITEM_TS}
+TASK_DIR=${TASK_DIR}
+EP=<集数>
+HREF=<发布页 href>
+TORRENT_URL=<.torrent 直链>
+SOURCE_GROUP=<字幕组，如 ANi>
+SOURCE_TITLE=<原始资源标题>
+EOF
+
 # 从发布页 href 取得 .torrent 直链：形如 https://dl.dmhy.org/YYYY/MM/DD/<btih小写hex>.torrent
 # （优先从 href 发布页里的种子链接读取；也可用资源 createdAt 的 Asia/Shanghai 日期 + magnet 里的 btih 拼出）
 HREF="<发布页 href>"
@@ -102,14 +113,20 @@ printf '{"jsonrpc":"2.0","id":"ap-add","method":"aria2.addTorrent","params":["to
 curl -sS http://127.0.0.1:6800/jsonrpc -H 'Content-Type: application/json' --data-binary @"$TASK_DIR/add.json"
 ```
 
-返回的 `result` 是 gid，然后：
+返回的 `result` 是 gid，保存到 `$TASK_DIR/gid` 和 `meta.env`，然后限时等待：
 
 ```bash
-bash scripts/aria2_wait.sh "$GID"        # 每 10 秒打印进度；exit 0 = complete，exit 1 = 出错/超时
+echo "$GID" > "$TASK_DIR/gid"
+echo "GID=$GID" >> "$TASK_DIR/meta.env"
+ARIA2_WAIT_TIMEOUT=3600 bash scripts/aria2_wait.sh "$GID"   # 每 10 秒打印进度；exit 0 = complete，exit 1 = 出错/超时
 ```
 
 - 等待期间不要开别的下载 / 转码。
-- `aria2_wait.sh` 退出码非 0：用 `aria2.tellStatus` 看 `errorMessage`，把原因告诉用户并清理任务，不要反复重试同一个死种（可以换一个资源重试一次）。
+- **慢种不等于死种**：BT 下载速度波动很大（快的 1 分钟，慢的十几分钟也正常），进度持续增长就继续等。只在超过 1 小时且离完成还很远、或进度长时间不增长时才干预（换源或跳过）。
+- 脚本退出码非 0：先用 `aria2.tellStatus` 看 `status, completedLength, totalLength, errorMessage`：
+  - 任务 `error` / `removed`：记下原因，跳过本集并记入 `ap-ai-memory/issues.md`（详见 `update-anime` 技能的批次规则），不要反复重试同一个死种。
+  - 超时但仍是 `active` 且有进度：把进度记进 `meta.env` / 工作记录，未到干预条件就再等一轮。
+  - RPC 请求失败：稍后重试几次；多次尝试仍不可用属于系统性问题，立即停止并告诉用户，不要空转。
 - 完成后清理 aria2 任务记录（`aria2.remove` 如果还 active，再 `aria2.removeDownloadResult`，命令见 `AGENTS.md` 第 4 节）。
 - 查看下载到的文件：`find "$TASK_DIR" -type f -printf '%s\t%p\n' | sort -nr | head -n 20`。
 - 遇到整季合集种子：用 `aria2.addTorrent` 加 `"pause":"true"` 添加，`aria2.tellStatus` 查看 `files` 的索引，再用 `aria2.changeOption` 设 `select-file` 只选目标集，最后 `aria2.unpause`（具体命令见 AGENTS.md 第 4 节）。
@@ -123,8 +140,9 @@ bash scripts/aria2_wait.sh "$GID"        # 每 10 秒打印进度；exit 0 = com
 bash scripts/transcode_360p.sh "$TASK_DIR/<源文件>" "$TASK_DIR/out.mp4"
 ```
 
-- 输出大小目标：24 分钟约 **40~90MB**。超了就用第 3 个参数调高 CRF（如 `bash scripts/transcode_360p.sh IN OUT 30`）或 `MAXRATE=450k` 重跑；太小且画质差就调低 CRF（如 26）。
-- 校验：`ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height -of default=noprint_wrappers=1 "$TASK_DIR/out.mp4"` —— 高应为 360、`h264` + `aac`、有音轨（源有音轨时）、时长与源文件误差 < 1 秒。
+- 输出大小目标：24 分钟约 **40~90MB**（默认 `medium + CRF 24` 实测约 65MB）。超了就用第 3 个参数调高 CRF（如 26）或 `MAXRATE=450k` 重跑；太小且画质差就调低 CRF（如 22）。
+- **不要为了赶时间降预设**：2 核 VPS 实测 `veryfast` 并不比 `medium` 快，单集转码稳定在 11~13 分钟属正常，是主要耗时瓶颈；统一用默认 `medium`。
+- 校验：`ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height -of default=noprint_wrappers=1 "$TASK_DIR/out.mp4"` —— 高应为 360、`h264` + `aac`、有音轨（源有音轨时）、时长与源文件误差 < 1 秒；不过就重转，不要写入 `library.json`。
 - 纯音乐 / MV 用音频转码命令（见 AGENTS.md 第 5 节），输出同样用 `.mp4` 容器。
 
 ## 6. 下载并压缩封面
@@ -148,7 +166,7 @@ mv "$TASK_DIR/out.mp4" "$DIR/${ITEM_TS}-第${EP}话-${CLEAN_EP_TITLE}.mp4"
 mv "$TASK_DIR/cover-${ITEM_TS}.jpg" "$DIR/cover-${ITEM_TS}.jpg"
 ```
 
-- 先确认目标文件名不存在；`items[].id` = `${ITEM_TS}`，`url` = `/file/${DIR}/${最终文件名}`（保留原始中文，不做 URL 编码）。
+- 先确认目标文件名不存在（`ls` 一下，存在就停止并询问用户，不要覆盖）；`items[].id` = `${ITEM_TS}`，`url` = `/file/${DIR}/${最终文件名}`（保留原始中文，不做 URL 编码）。
 - `duration` 用 `ffprobe -v error -show_entries format=duration -of csv=p=0 <成片>` 得到的秒数（保留 1 位小数即可）。
 - 记录来源：item 尽量写入可选字段 `sourceGroup`（字幕组 / 发布组，如 `"ANi"`）与 `sourceTitle`（原始资源标题）。
 
@@ -165,12 +183,18 @@ mv ap_public_data/library.json.tmp ap_public_data/library.json
 
 新 playlist 的字段示例见 `AGENTS.md` 第 7.2 节：`id`=`${DIR_TS}`、`type`=`"anime"`（音乐填 `"music"`）、`title`、`originalTitle`、`cover`=`/file/media/${DIR_TS}-${CLEAN_TITLE}/cover-${ITEM_TS}.jpg`、`description`、`links`、`bgmId`、`status`、`airWeekday`、`totalEpisodes`、`items`。
 
-## 9. 清理与自检
+## 9. 清理、自检与记忆
+
+按 `AGENTS.md` 第 9 节的每集固定校验逐项确认：
 
 ```bash
-rm -rf "$TASK_DIR"                         # 删掉原始下载文件与临时文件
+rm -rf "$TASK_DIR"                         # 成功后删掉原始下载文件、临时文件、状态文件
 curl -sS http://127.0.0.1:61225/api/library >/dev/null && echo LIBRARY_OK
+# 确认 API 里刚写入的条目字段正确（playlist / item / episode / duration / url 等）
 curl -sS -I "http://127.0.0.1:61225<成片的 url>" | head -n 5    # 应看到 200 与 Content-Type: video/mp4
 ```
 
-最后用中文向用户汇报：番剧、集数、所选字幕组 / 资源标题 / 资源大小、成片大小与时长、存放路径；如果过程有降级或失败，如实说明尝试与原因。
+- 写入前确认 JSON 合法且该 playlist 内无重复 `episode`；写入后 API 返回要能看到新条目且内容正确；HEAD 返回 200。
+- 失败时不要写入 `library.json`，保留 `tmp/<ITEM_TS>/` 供排查，在汇报里列出残留路径和原因。
+- 结束前把本次要点追加进 `ap-ai-memory/`（如 `worklog.md`；遇到异常写 `issues.md`；新确认的偏好写 `preferences.md`），格式见 `AGENTS.md` 第 10 节。
+- 最后用中文向用户汇报：番剧、集数、所选字幕组 / 资源标题 / 资源大小、成片大小与时长、存放路径；如果过程有降级、跳过或失败，如实说明尝试与原因。

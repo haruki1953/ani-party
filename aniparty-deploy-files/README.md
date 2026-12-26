@@ -58,7 +58,7 @@ scp -r release/ap_public_dist release/.opencode release/scripts user@vps:~/anipa
 ```bash
 cd ~/aniparty1225
 chmod +x aniparty-server scripts/*.sh
-mkdir -p ap_public_data ap_public_file/media ap_data tmp
+mkdir -p ap_public_data ap_public_file/media ap_data tmp ap-ai-memory
 # 若 ap_public_data/library.json 不存在，创建初始内容：
 # {"version":1,"updatedAt":"2026-12-25T00:00:00+08:00","playlists":[]}
 ```
@@ -84,7 +84,7 @@ curl http://127.0.0.1:61225/api/health      # 应返回 {"ok":true}
 
 ## 三、更新部署
 
-**推荐**：下载 GitHub Release 最新的 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`（或直接让 VPS 上的 AI 按 [`docs/deploy-with-ai.md`](../docs/deploy-with-ai.md) 执行），校验后解压覆盖程序文件到应用目录（只覆盖 `aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`，不会碰到 `ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`），然后重启服务。
+**推荐**：下载 GitHub Release 最新的 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`（或直接让 VPS 上的 AI 按 [`docs/deploy-with-ai.md`](../docs/deploy-with-ai.md) 执行），校验后解压覆盖程序文件到应用目录（只覆盖 `aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`，不会碰到 `ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`、`ap-ai-memory/`），然后重启服务。
 
 **离线方式**：在 i3 上修改代码后重新执行 `scripts\build-release.ps1`（需要的话带 `-AccessHash` / `-AccessNote`），上传覆盖程序文件到应用目录，然后重启服务：
 
@@ -110,4 +110,4 @@ curl http://127.0.0.1:61225/api/health
 - 查看服务日志：`sudo journalctl -u aniparty -f`。排查连通性可先 `curl http://127.0.0.1:61225/api/health`，再确认云服务商安全组 / 防火墙已放行 61225。
 - 首次部署的 `library.json` 用空播放列表模板即可（`{"version":1,"updatedAt":"...","playlists":[]}`）；仓库里的 `library.json` 可能带本地预览数据（媒体文件不入库），不要直接照搬到 VPS。
 - `scripts/*.sh` 使用 LF 换行；如在 Windows 上手动编辑过，请确认没有变成 CRLF（`sed -i 's/\r$//' scripts/*.sh`）。
-- VPS 上运行 opencode 的用户需要能写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`，并能执行 `scripts/*.sh`、读取 aria2 配置里的 `rpc-secret`、使用 `ffmpeg` / `ffprobe` / `curl`。
+- VPS 上运行 opencode 的用户需要能写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`、`ap-ai-memory/`（VPS 侧 AI 的持久记忆：偏好 / 意外问题 / 工作记录，不在发布包内、更新部署不覆盖），并能执行 `scripts/*.sh`、读取 aria2 配置里的 `rpc-secret`、使用 `ffmpeg` / `ffprobe` / `curl`。

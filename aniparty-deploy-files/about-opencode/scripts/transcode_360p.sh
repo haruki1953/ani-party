@@ -2,27 +2,27 @@
 # 把视频转码为 360p 硬字幕 mp4：H.264(yuv420p) + AAC + faststart。
 # 硬字幕已经烧在画面里，这里用 -sn 丢弃字幕流即可。
 #
-# 用法：transcode_360p.sh <输入文件> <输出文件.mp4> [crf，默认 28]
+# 用法：transcode_360p.sh <输入文件> <输出文件.mp4> [crf，默认 24]
 #
 # 环境变量（一般不用改，按输出大小微调时再用）：
-#   PRESET     x264 预设，默认 medium（2 核 VPS 嫌慢可改 veryfast）
+#   PRESET     x264 预设，默认 medium（2 核 VPS 实测 veryfast 并不更快，不建议降预设）
 #   MAXRATE    视频最大码率，默认 550k
 #   BUFSIZE    视频码率缓冲，默认 1100k
 #   ABR        音频码率，默认 96k
 #
-# 目标：24 分钟一集约 40~90MB。超过 90MB 就调高 crf（如 30）或降低 MAXRATE；
-#       明显偏小且画质差就调低 crf（如 26）。
+# 目标：24 分钟一集约 40~90MB（medium + CRF 24 实测约 65MB，画质更有保障）。
+#       超过 90MB 就调高 crf（如 26）或降低 MAXRATE；明显偏小且画质差就调低 crf（如 22）。
 # 退出码：0 成功；非 0 失败。
 set -euo pipefail
 
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-  echo "用法: $0 <输入文件> <输出文件.mp4> [crf=28]" >&2
+  echo "用法: $0 <输入文件> <输出文件.mp4> [crf=24]" >&2
   exit 1
 fi
 
 IN="$1"
 OUT="$2"
-CRF="${3:-28}"
+CRF="${3:-24}"
 PRESET="${PRESET:-medium}"
 MAXRATE="${MAXRATE:-550k}"
 BUFSIZE="${BUFSIZE:-1100k}"
