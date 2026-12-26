@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { toast } from 'vue-sonner'
 import { CircleCheckIcon, DownloadIcon, Loader2Icon, MusicIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,6 @@ const player = usePlayerStore()
 const cache = useCacheStore()
 const settings = useSettingsStore()
 
-const listEl = ref<HTMLElement | null>(null)
 const playlist = computed(() => player.currentPlaylist)
 const isMusic = computed(() => playlist.value?.type === 'music')
 
@@ -44,16 +43,6 @@ function onDownloadAll() {
   }
   void cache.downloadPlaylist(playlist.value)
 }
-
-// 当前集 / 曲目变化时把高亮项滚进可视区
-watch(
-  () => player.itemId,
-  async () => {
-    await nextTick()
-    const active = listEl.value?.querySelector<HTMLElement>('[data-active="true"]')
-    active?.scrollIntoView({ block: 'nearest' })
-  },
-)
 </script>
 
 <template>
@@ -78,7 +67,7 @@ watch(
     </CardHeader>
     <CardContent class="p-1.5">
       <ScrollArea class="h-[336px]">
-        <div ref="listEl" class="flex flex-col gap-0.5 pr-2">
+        <div class="flex flex-col gap-0.5 pr-2">
           <p v-if="playlist.items.length === 0" class="px-3 py-6 text-center text-xs text-muted-foreground">
             还没有任何内容
           </p>
