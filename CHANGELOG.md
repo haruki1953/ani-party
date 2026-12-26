@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [v0.1.4] - 2026-12-26
+
 ### 变更
 - Release workflow 的 Draft Release 正文改为从 `CHANGELOG.md` 对应版本小节提取（缺少小节会失败），重跑更新 Draft 时同步更新说明，不再只依赖 `--generate-notes`。
 
@@ -61,7 +63,8 @@
 - 同一用户多标签页被顶号后，旧页面不再重连。
 - 补齐 `data-*` 自定义变体，修复开关与单选框样式不生效。
 
-[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.3...main
+[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.4...main
+[v0.1.4]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.4
 [v0.1.3]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.3
 [v0.1.2]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.2
 [v0.1.1]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.1
