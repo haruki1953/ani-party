@@ -8,6 +8,11 @@
 
 ## [Unreleased]
 
+## [v0.1.5] - 2026-12-26
+
+### 修复
+- 点击下一集或播完自动切下一集时，不再自动滚动选集列表与外层页面（移除当前集 `scrollIntoView`）。
+
 ## [v0.1.4] - 2026-12-26
 
 ### 变更
@@ -63,7 +68,8 @@
 - 同一用户多标签页被顶号后，旧页面不再重连。
 - 补齐 `data-*` 自定义变体，修复开关与单选框样式不生效。
 
-[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.4...main
+[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.5...main
+[v0.1.5]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.5
 [v0.1.4]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.4
 [v0.1.3]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.3
 [v0.1.2]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.2
