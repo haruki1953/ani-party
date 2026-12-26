@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [v0.1.3] - 2026-12-26
+
 ### 变更
 - VPS 转码默认 CRF 从 28 调整为 24，继续使用 `medium` 预设；实测 `veryfast` 并不更快，不建议降低预设。
 - 成片大小（原参考区间 40~90MB）只作参考：超过 100MB 或小于 20MB 都接受，不因大小重新转码；24 分钟理论大小上限约 117MB。
@@ -52,7 +54,8 @@
 - 同一用户多标签页被顶号后，旧页面不再重连。
 - 补齐 `data-*` 自定义变体，修复开关与单选框样式不生效。
 
-[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.2...main
+[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.3...main
+[v0.1.3]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.3
 [v0.1.2]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.2
 [v0.1.1]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.1
 [v0.1.0]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.0
