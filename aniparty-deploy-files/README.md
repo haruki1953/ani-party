@@ -18,7 +18,7 @@ aniparty-deploy-files/
 
 ## 一、在 i3 上构建发布包（离线备选）
 
-平时发版由 GitHub Actions 在 `v*` tag 上构建并创建 Draft Release（附件 `aniparty-linux-amd64.tar.gz`、`SHA256SUMS`，由自然人在 GitHub 网页确认后 Publish），不需要本地构建。需要离线打包时再在仓库根目录执行（PowerShell）：
+平时发版由 GitHub Actions 在 `v*` tag 上构建并创建 Draft Release（附件 `aniparty-linux-amd64.tar.gz`、`SHA256SUMS`，正文取自 `CHANGELOG.md` 对应版本小节，由自然人在 GitHub 网页确认后 Publish），不需要本地构建。需要离线打包时再在仓库根目录执行（PowerShell）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1

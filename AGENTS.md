@@ -72,7 +72,7 @@ go test ./...
 
 ### 发布（GitHub Actions，推荐）
 
-- 发版：发布相关文件提交干净后打 tag 并推送（如 `git tag v0.1.3`、`git push origin v0.1.3`，推 tag 前需用户同意；本地预览用的 `library.json` 不参与发布包，可保持未提交）。`.github/workflows/release.yml` 会自动检查 / 构建 / 打包，并创建 **Draft Release**：附件固定名 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`，由自然人在 GitHub 网页确认后点 Publish。
+- 发版：发布相关文件提交干净后打 tag 并推送（如 `git tag v0.1.3`、`git push origin v0.1.3`，推 tag 前需用户同意；本地预览用的 `library.json` 不参与发布包，可保持未提交）。`.github/workflows/release.yml` 会自动检查 / 构建 / 打包，并创建 **Draft Release**：正文自动取自 `CHANGELOG.md` 中对应 `[版本号]` 小节（缺少该小节会失败），附件固定名 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`，由自然人在 GitHub 网页确认后点 Publish。
 - 发布包内容：`aniparty-server`（linux/amd64）、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`；属主 `0:0`、脚本 755，**不含任何数据目录**（workflow 里有校验）。
 - `workflow_dispatch` 只试跑检查 / 构建并上传 Actions artifact（`VERSION` 为 `dev-<sha>`），不创建 Release。
 - workflow 不引用 secrets、不注入访问口令：直接使用 `aniparty-ui-vue3/index.html` 已提交的 `__AP_ACCESS_HASH__` / `__AP_ACCESS_NOTE__`；要启用口令就在打 tag 前改好并提交。

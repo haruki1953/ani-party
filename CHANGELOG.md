@@ -8,6 +8,9 @@
 
 ## [Unreleased]
 
+### 变更
+- Release workflow 的 Draft Release 正文改为从 `CHANGELOG.md` 对应版本小节提取（缺少小节会失败），重跑更新 Draft 时同步更新说明，不再只依赖 `--generate-notes`。
+
 ### 文档与运维
 - 完善根 `AGENTS.md` 与方案文档：补充 `ap-ai-memory/` 可写范围、发版工作区说明、转码与成片大小关键常量、运维文档同步规则；更新方案状态为 M5 已完成，统一“单次添加询问 vs 整批更新跳过记录”的表述。
 - `meta.env` 模板补充 `PLAYLIST_ID`、`BGM_ID` 字段。

@@ -1,7 +1,7 @@
 name: Release
 
-# 推送 v* tag 时：检查、构建、打包，并创建一个 Draft Release（草稿），
-# 由自然人在 GitHub 网页上检查后手动 Publish。
+# 推送 v* tag 时：检查、构建、打包，并创建一个 Draft Release（草稿，正文取自
+# CHANGELOG.md 对应版本小节），由自然人在 GitHub 网页上检查后手动 Publish。
 # workflow_dispatch 为试跑：只检查、构建、上传 Actions artifact，不创建 Release。
 
 on:
@@ -128,6 +128,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: 检出仓库（读取 CHANGELOG.md）
+        uses: actions/checkout@v7
+
       - name: 下载构建产物
         uses: actions/download-artifact@v8
         with:
@@ -141,6 +144,30 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+
+          # 从 CHANGELOG.md 提取当前 tag 对应的小节作为 Release 正文
+          NOTES_FILE="$(pwd)/release-notes.md"
+          awk -v h="## [${TAG}]" '
+            index($0, h) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found {
+              if (!started && $0 ~ /^[[:space:]]*$/) next
+              started = 1
+              lines[++n] = $0
+            }
+            END {
+              while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--
+              for (i = 1; i <= n; i++) print lines[i]
+            }
+          ' CHANGELOG.md > "$NOTES_FILE"
+
+          if [[ ! -s "$NOTES_FILE" ]]; then
+            echo "错误：CHANGELOG.md 缺少 [${TAG}] 小节或内容为空，请先补充后重试" >&2
+            exit 1
+          fi
+
+          printf '\n---\n完整更新日志见 [CHANGELOG.md](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$REPO" "$TAG" >> "$NOTES_FILE"
+
           cd dist
 
           # 预发布 tag（如 v0.2.0-beta.1）自动标记 prerelease
@@ -155,14 +182,15 @@ jobs:
               echo "错误：Release $TAG 已发布，不能覆盖；如需重发请先处理旧 Release 与 tag" >&2
               exit 1
             fi
-            echo "已存在 Draft Release，更新附件"
+            echo "已存在 Draft Release，更新附件与说明"
+            gh release edit "$TAG" --repo "$REPO" --notes-file "$NOTES_FILE"
             gh release upload "$TAG" --repo "$REPO" --clobber \
               aniparty-linux-amd64.tar.gz SHA256SUMS
           else
             gh release create "$TAG" --repo "$REPO" \
               --draft \
               --title "AniParty $TAG" \
-              --generate-notes \
+              --notes-file "$NOTES_FILE" \
               "${prerelease[@]}" \
               aniparty-linux-amd64.tar.gz SHA256SUMS
           fi

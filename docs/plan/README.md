@@ -772,7 +772,7 @@ WantedBy=multi-user.target
 - 源码托管在 GitHub 公开仓库 `haruki1953/ani-party`，i3 上的智能体经授权把 `main` 推送到 `origin`；VPS 不参与 git 操作。
 - Workflow：`.github/workflows/release.yml`。改动 `.github/workflows/` 的推送需要 PAT 具备 `workflow` scope。
 - 触发与行为：
-  - `push` tag `v*`（如 `v0.1.0`；带连字符的如 `v0.2.0-beta.1` 自动标 prerelease）→ 检查、构建、打包，并用 `GITHUB_TOKEN` + `gh release create --draft --generate-notes` 创建 **Draft Release**（附件 `aniparty-linux-amd64.tar.gz`、`SHA256SUMS`，标题 `AniParty <tag>`）；草稿只有仓库协作者可见，由自然人在 GitHub 网页检查后手动 **Publish**。同一 tag 重跑时若已有 Draft 则更新附件；已发布则报错不覆盖。
+  - `push` tag `v*`（如 `v0.1.0`；带连字符的如 `v0.2.0-beta.1` 自动标 prerelease）→ 检查、构建、打包，并用 `GITHUB_TOKEN` + `gh release create --draft --notes-file` 创建 **Draft Release**（附件 `aniparty-linux-amd64.tar.gz`、`SHA256SUMS`，标题 `AniParty <tag>`；正文从 `CHANGELOG.md` 提取当前 tag 的 `## [tag]` 小节，末尾附 CHANGELOG 链接；缺少该小节或内容为空时 release job 失败）；草稿只有仓库协作者可见，由自然人在 GitHub 网页检查后手动 **Publish**。同一 tag 重跑时若已有 Draft 则用 `gh release edit --notes-file` 更新说明并用 `gh release upload` 更新附件；已发布则报错不覆盖。
   - `workflow_dispatch` → 只检查、构建、上传 Actions artifact（`VERSION` 为 `dev-<sha>`，artifact 名 `release-package`，保留 14 天），不创建 Release，供正式打 tag 前试跑。
 - 检查与构建（`ubuntu-latest`；Node 22 + pnpm 10.8.1；Go 版本从 `aniparty-server-go/go.mod` 读取）：
   - 前端：`pnpm install --frozen-lockfile`、`pnpm type-check`、`pnpm build`（输出到 `aniparty-server-go/ap_public_dist`）。
