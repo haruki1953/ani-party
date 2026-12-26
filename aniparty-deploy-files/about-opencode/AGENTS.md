@@ -74,6 +74,8 @@ cat > "$TASK_DIR/meta.env" <<EOF
 ITEM_TS=${ITEM_TS}
 TASK_DIR=${TASK_DIR}
 EP=<集数>
+PLAYLIST_ID=<已有番组的 playlist id；新建番组可留空>
+BGM_ID=<Bangumi 条目 ID>
 HREF=<发布页 href>
 TORRENT_URL=<.torrent 直链>
 SOURCE_GROUP=<字幕组，如 ANi>

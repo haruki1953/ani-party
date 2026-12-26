@@ -1,6 +1,6 @@
 # AniParty — 完整方案
 
-> 状态：方案定稿（2026-12-25）；M0–M4 已实现（后端、前端、部署文件、构建脚本），已推送到 GitHub，并在 i3 本地用真实 1080P 视频完成预览验收；M5 待 VPS 实测；GitHub Actions 发布（Draft Release）与 AI 部署手册见 8.4 / 8.5（2026-12-25 已配置）
+> 状态：方案定稿（2026-12-25）；M0–M5 已完成（后端、前端、部署文件、构建脚本、VPS 实测），已推送到 GitHub，并在 i3 本地用真实 1080P 视频完成预览验收；VPS 已完成首次真实批量补集（10 集）实测；当前版本 v0.1.3（2026-12-26）；GitHub Actions 发布（Draft Release）与 AI 部署手册见 8.4 / 8.5（2026-12-25 已配置）
 > 仓库：https://github.com/haruki1953/ani-party
 > 开发机：i3（Windows，智能体开发 / 构建）；生产：2 核 2.5G 40G 硬盘 VPS（运行 opencode 维护）
 
@@ -816,6 +816,8 @@ WantedBy=multi-user.target
   - `ap_public_dist/` 是构建产物，不手改、不提交；`ap_data/chat.jsonl` 不提交。
   - 前端不引用外部 CDN / 在线字体。
   - 构建只在 i3 或 GitHub Actions 进行，VPS 永不构建；VPS 日常维护不装依赖，首次部署 / 更新按 `docs/deploy-with-ai.md` 允许安装 ffmpeg / aria2 等运行工具。
+  - VPS 侧 AI 持久记忆目录 `ap-ai-memory/` 不在发布包内、更新部署不覆盖；VPS 可写 `library.json`、`media/`、`tmp/`、`ap-ai-memory/`。
+  - 改 VPS 运维文档 / skill / 脚本或部署手册时，同步更新本方案第 7 / 8 节与 `CHANGELOG.md`；发版前把 `[Unreleased]` 改为版本号 + 日期。
   - 注释与文档用中文。
 - 提交规范沿用全局 AGENTS.md（作者 koharu，中文 `type(scope): 描述`，每个可跑通节点提交一次）。
 
@@ -827,7 +829,7 @@ WantedBy=multi-user.target
 - 用户偏好：硬字幕优先 `[ANi]`（用 `href` 发布页 `Subtitle: HardSub` 确认，其他硬字幕组兜底并说明）、同一番组沿用原字幕组、下载优先 `.torrent` + `aria2.addTorrent`（磁力仅最后兜底且 3 分钟 `0.0MB` 即清理换源）、一次只处理一集、完成后中文汇报字幕组 / 资源 / 成片 / 路径 / 失败原因。
 - 数据与命名规范摘要（详见 `docs/plan` 中的约定，AGENTS.md 里要自包含关键部分：目录 / 文件命名、library.json 字段含可选 `sourceGroup` / `sourceTitle`、原子写入、时区）。
 - 工具用法：aria2 JSON-RPC（地址、token 来源、`addTorrent`、`seed-time=0`、清理任务）、`scripts/aria2_wait.sh`、`scripts/transcode_360p.sh`、ffmpeg 基准参数、封面压缩。
-- 维护流程：指向 skill `add-anime` 与 `update-anime`；提醒一次只处理一集（支持用户指定先做最新集）；找不到硬字幕资源先询问用户。
+- 维护流程：指向 skill `add-anime` 与 `update-anime`；提醒一次只处理一集（支持用户指定先做最新集）；找不到硬字幕资源时单次添加先询问用户，整批更新按批次容错跳过并记录、整批结束统一汇报。
 - 完成后如何自检（`/api/library`、`HEAD` 视频 URL）与汇报格式。
 
 ### 9.3 与 opencode 的目录对应
@@ -845,7 +847,7 @@ WantedBy=multi-user.target
 | M3 联调 | 本地跑 Go 服务 + 两个浏览器窗口实测 | 播放 / 聊天 / 在线 / 同看 / 刷新历史 / 口令 / 重连 验收通过 |
 | M3.5 体验完善 | 无贯穿顶栏布局、在线用户两排布局、聊天无边框输入区、明暗主题、纯前端设置对话框（自动播放 / 内容列宽度 / 播完行为）、新消息提醒（提示音 / 系统通知 / 标题未读）、本地视频缓存（File System Access API） | 已实现并构建通过，界面效果由自然人验收 |
 | M4 部署文件 | `about-opencode/`（AGENTS.md、两个 skill、脚本）、systemd unit、部署 README、安装提示词、`build-release.ps1` | release 包可在 i3 构建出来 |
-| M5 VPS 实测 | 自然人上传部署、实际添加一部动画、跟进一次更新 | 线上可访问、AI 维护流程跑通（自然人负责） |
+| M5 VPS 实测 | 自然人上传部署、实际添加一部动画、跟进一次更新 | 已完成：VPS 部署与 AI 首次真实批量补集（10 集）跑通（2026-12-26） |
 
 ## 11. 安全边界与已知取舍
 

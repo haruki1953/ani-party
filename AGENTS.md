@@ -72,7 +72,7 @@ go test ./...
 
 ### 发布（GitHub Actions，推荐）
 
-- 发版：在干净工作区打 tag 并推送（如 `git tag v0.1.0`、`git push origin v0.1.0`，推 tag 前需用户同意）。`.github/workflows/release.yml` 会自动检查 / 构建 / 打包，并创建 **Draft Release**：附件固定名 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`，由自然人在 GitHub 网页确认后点 Publish。
+- 发版：发布相关文件提交干净后打 tag 并推送（如 `git tag v0.1.3`、`git push origin v0.1.3`，推 tag 前需用户同意；本地预览用的 `library.json` 不参与发布包，可保持未提交）。`.github/workflows/release.yml` 会自动检查 / 构建 / 打包，并创建 **Draft Release**：附件固定名 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`，由自然人在 GitHub 网页确认后点 Publish。
 - 发布包内容：`aniparty-server`（linux/amd64）、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`；属主 `0:0`、脚本 755，**不含任何数据目录**（workflow 里有校验）。
 - `workflow_dispatch` 只试跑检查 / 构建并上传 Actions artifact（`VERSION` 为 `dev-<sha>`），不创建 Release。
 - workflow 不引用 secrets、不注入访问口令：直接使用 `aniparty-ui-vue3/index.html` 已提交的 `__AP_ACCESS_HASH__` / `__AP_ACCESS_NOTE__`；要启用口令就在打 tag 前改好并提交。
@@ -109,8 +109,9 @@ set https_proxy=http://192.168.2.110:10811
 
 ## 6. 项目约定
 
-- **VPS 永不构建、日常维护不装依赖**：VPS 上不装 Go / Node 等开发环境，不构建源码；日常维护只允许 AI 改 `ap_public_data/library.json`、放 `ap_public_file/media/` 文件、用 `tmp/`（见 `aniparty-deploy-files/about-opencode/AGENTS.md`）。首次部署 / 更新按 `docs/deploy-with-ai.md` 执行，允许安装系统包（ffmpeg / aria2）、配置 systemd 与 aria2 RPC，完成后以应用根目录 `AGENTS.md` 为准。
+- **VPS 永不构建、日常维护不装依赖**：VPS 上不装 Go / Node 等开发环境，不构建源码；日常维护只允许 AI 写 `ap_public_data/library.json`、`ap_public_file/media/`、`tmp/`、`ap-ai-memory/`（见 `aniparty-deploy-files/about-opencode/AGENTS.md`）；`ap-ai-memory/` 是 VPS 侧 AI 的持久记忆（偏好 / 意外问题 / 工作记录），不在发布包内、更新部署不覆盖。首次部署 / 更新按 `docs/deploy-with-ai.md` 执行，允许安装系统包（ffmpeg / aria2）、配置 systemd 与 aria2 RPC，完成后以应用根目录 `AGENTS.md` 为准。
 - **协议 / 数据结构变更**：必须同时改 Go 实现、前端 TS 类型（`aniparty-ui-vue3/src/types.ts`）和 `docs/plan/README.md`（必要时同步 `about-opencode/` 的 VPS 约定与 skill）。
+- **VPS 运维文档 / 脚本变更**：改 `aniparty-deploy-files/about-opencode/AGENTS.md`、skills、`scripts/*.sh` 或 `docs/deploy-with-ai.md` 时，同步更新 `docs/plan/README.md` 第 7 / 8 节和 `CHANGELOG.md`。
 - **数据写入约定**：`library.json` 原子写（同目录 `.tmp` + 改名覆盖）；后端只读并按 mtime + size 缓存。`ap_data/chat.jsonl` 只追加、绝不修改或删除。
 - **本地预览数据不要误提交**：本地可能往 `library.json` 加了预览用番剧（如桌面视频原档）且媒体文件不入库，`git status` 里 `library.json` 会是未提交修改。提交前看清改动，**不要默认 `git add -A`** 把预览数据一起提交，除非用户明确要求。
 - **端口与站点名**：后端默认端口 `61225`（`-addr` / `AP_ADDR` 可改；Vite 代理、systemd、部署文档、skill 里都写 61225）；站点名固定 `AniParty`，不要写其他中文别名。
@@ -146,7 +147,7 @@ set https_proxy=http://192.168.2.110:10811
 - 聊天限频：令牌桶容量 3，每 1.5 秒补 1 个。
 - 在线快照广播：500ms 合并；客户端播放中每 3 秒上报一次 `presence`。
 - 单连接发送缓冲 64 条（满了断开慢客户端）；服务端 ping 间隔 30s、等 pong 20s；hello 超时 10s。
-- 媒体：H.264 yuv420p + AAC + `-movflags +faststart`，360p，24 分钟一集约 40~90MB。
+- 媒体：H.264 yuv420p + AAC + `-movflags +faststart`，360p，`medium + CRF 24`（maxrate 550k、音频 96k；不要降预设）；24 分钟一集约 40~90MB 只作参考，>100MB 或 <20MB 都接受、不因大小重转，理论上限约 117MB。
 - 命名：时间戳 `YYMMDDHHmmss`（`TZ=Asia/Shanghai`），只保留汉字 / 假名 / 字母 / 数字。
 - 设置对话框内容列宽度：640–1800px、步进 20、默认 1200。
 
