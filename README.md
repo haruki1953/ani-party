@@ -8,6 +8,10 @@
 - 完整设计方案（架构、数据规范、HTTP / WebSocket 协议、AI 维护流程、部署）见 [`docs/plan/README.md`](docs/plan/README.md)。
 - GitHub 仓库：[`haruki1953/ani-party`](https://github.com/haruki1953/ani-party)（公开；`main` 为开发主分支）。
 
+![Snipaste_2026-12-29_20-32-28](./assets/Snipaste_2026-12-29_20-32-28.jpg)
+
+![Snipaste_2026-12-29_20-36-01](./assets/Snipaste_2026-12-29_20-36-01.jpg)
+
 ## 功能
 
 - **番剧库 / 播放**：播放列表卡片网格；播放页为视频 + 番剧信息 + 选集 / 曲目列表；原生 `<video>` 播放 mp4（服务端支持 Range 拖动），上一集 / 下一集，音乐 / MV 同样可播。
