@@ -157,6 +157,7 @@ set https_proxy=http://192.168.2.110:10811
 - git 2.20.1 不支持 `git init -b main`，需 `git init` 后 `git checkout -b main`。
 - `core.autocrlf` 必须为 `false`；仓库 `.gitattributes` 统一 LF。
 - 提交前先看 `git status`，只 `git add` 本次相关的文件（尤其注意 `library.json` 的本地预览数据）。
+- 中文提交信息不要用 cmd 的 `echo` 或 `-m "..."`（cmd 代码页 936 会写成 GBK 导致乱码，引号还会被错误拆分）；用 `write` 工具把信息写到 UTF-8 临时文件后 `git commit -F <文件>`，提交后 `git log -1` 确认一遍。
 - **GitHub 远程**：`origin` = `https://github.com/haruki1953/ani-party.git`（公开仓库），本地 `main` 跟踪 `origin/main`。经用户授权，i3 可把 `main` 普通推送到 `origin`（`git push`）；`push --force`、改写已推送历史、推送其他分支 / tag 前必须先征得用户同意。速龙侧仓库独立，是否同步由自然人决定。
 - **凭据**：GitHub PAT 存在 i3 的 Windows 凭据管理器（全局 `credential.helper = wincred`，旧版 GCM 在此机器不可用），`git push` 会自动认证。不要把 token 写进仓库文件、`AGENTS.md`、文档或命令历史，也不要向用户索要已保存的 token。
 - **CI/CD**：`.github/workflows/release.yml` 已在 tag `v*` 上自动检查、构建并创建 Draft Release（`.github/workflows/` 的改动推送需要 PAT 具备 `workflow` scope）；`workflow_dispatch` 可试跑。发布包附件固定名 `aniparty-linux-amd64.tar.gz` + `SHA256SUMS`，本地 `build-release.ps1` 保留为离线备选。部署入口见 README + `docs/deploy-with-ai.md`，设计见 `docs/plan/README.md` 8.4 / 8.5。
