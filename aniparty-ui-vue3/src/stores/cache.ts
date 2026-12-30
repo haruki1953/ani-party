@@ -1,6 +1,11 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
+import {
+  DownloadSpeedMonitor,
+  SPEED_SAMPLE_MS,
+  classifyResumeResponse,
+} from '@/lib/downloadPolicy'
 import type { MediaItem, Playlist } from '@/types'
 
 // 视频本地缓存（本质是下载到用户自己选择的目录）：
@@ -11,24 +16,6 @@ import type { MediaItem, Playlist } from '@/types'
 const DB_NAME = 'aniparty-cache'
 const STORE_NAME = 'kv'
 const HANDLE_KEY = 'dir-handle'
-
-// 低速重连参数（跨海线路单连接被限速 / 拥塞窗口被压小时，重开连接尝试恢复速度）
-/** 每秒采样一次已下载字节数，用于速度判断 */
-const SPEED_SAMPLE_MS = 1000
-/** 多窗口低速判定：持续低于阈值才重连，阈值封顶不往上加 */
-const SPEED_WINDOWS: ReadonlyArray<{ seconds: number; minBytesPerSec: number }> = [
-  { seconds: 10, minBytesPerSec: 100 * 1024 },
-  { seconds: 20, minBytesPerSec: 200 * 1024 },
-  { seconds: 30, minBytesPerSec: 300 * 1024 },
-]
-/** 窗口平均速度还需低于本次下载峰值速度的该比例才重连，避免误伤本来就慢的稳定线路 */
-const SPEED_PEAK_RATIO = 0.4
-/** 重连后至少隔这么久才允许再次判定 */
-const RECONNECT_COOLDOWN_MS = 8000
-/** 单个文件最多重连次数 */
-const RECONNECT_MAX = 10
-/** 连续这么多次重连都没有明显提速就放弃重连，按单流下完 */
-const RECONNECT_MAX_NO_GAIN = 2
 
 export type CachePermission = 'granted' | 'prompt' | 'denied' | 'none'
 
@@ -322,86 +309,15 @@ export const useCacheStore = defineStore('cache', () => {
     let total = 0
     let lastTick = 0
 
-    // 低速重连状态
-    let attempt = 0 // 0 = 首次请求，>0 = 重连次数
-    let peakRate = 0 // 本次下载观察到的最高采样速率（字节/秒）
-    /** 采样快照（时间 + 已下载字节），用于按真实经过时间计算窗口平均速度 */
-    let snapshots: Array<{ t: number; loaded: number }> = []
-    let sampleLoaded = 0
-    const startedAt = performance.now()
-    let sampleAt = startedAt
-    snapshots.push({ t: startedAt, loaded: 0 })
-    let lastReconnectAt = -Infinity
-    let reconnectStartedAt = startedAt
-    let stoppedReconnecting = false
-    /** 连续没有明显提速的重连次数 */
-    let noGainReconnects = 0
-    let postReconnectChecked = false
-    let triggerRate = 0
-    let triggerThreshold = 0
-    let reconnectPending = false
+    // 低速重连判定在纯逻辑模块里，便于单元测试
+    const monitor = new DownloadSpeedMonitor(performance.now(), 0)
 
     try {
       writable = await fileHandle.createWritable()
 
-      /** 每秒评估一次：低速判定触发重连；重连后判断是否有提速 */
-      const evaluateSpeed = () => {
-        const now = performance.now()
-        const elapsed = (now - sampleAt) / 1000
-        sampleAt = now
-        if (elapsed <= 0) return
-        const rate = Math.max(0, loaded - sampleLoaded) / elapsed
-        sampleLoaded = loaded
-        if (rate > peakRate) peakRate = rate
-        snapshots.push({ t: now, loaded })
-        // 只保留最近约 31 秒；snapshots[0] 始终是 31 秒前或更早的最后一个快照，作为 30 秒窗口的基点
-        while (snapshots.length > 2 && snapshots[1].t <= now - 31000) snapshots.shift()
-
-        /** 最近 seconds 秒的窗口平均速度（字节/秒）；历史不够长返回 null */
-        const windowRate = (seconds: number): number | null => {
-          const target = now - seconds * 1000
-          if (snapshots.length === 0 || snapshots[0].t > target) return null
-          let base = snapshots[0]
-          for (const s of snapshots) {
-            if (s.t <= target) base = s
-            else break
-          }
-          const span = (now - base.t) / 1000
-          if (span <= 0) return null
-          return Math.max(0, loaded - base.loaded) / span
-        }
-
-        // 重连后按真实经过时间观察满 10 秒，判断这次重连是否有效
-        if (attempt > 0 && !postReconnectChecked && now - reconnectStartedAt >= 10000) {
-          postReconnectChecked = true
-          const span = (now - reconnectStartedAt) / 1000
-          const avg = Math.max(0, loaded - snapshots[0].loaded) / span
-          if (avg < Math.max(triggerThreshold * 0.5, triggerRate * 1.15)) noGainReconnects++
-          else noGainReconnects = 0
-          if (noGainReconnects >= RECONNECT_MAX_NO_GAIN) stoppedReconnecting = true
-        }
-
-        if (stoppedReconnecting || reconnectPending) return
-        if (now - lastReconnectAt < RECONNECT_COOLDOWN_MS) return
-        for (const win of SPEED_WINDOWS) {
-          const avg = windowRate(win.seconds)
-          if (avg === null) continue
-          if (avg < win.minBytesPerSec && avg < peakRate * SPEED_PEAK_RATIO) {
-            if (attempt >= RECONNECT_MAX) {
-              stoppedReconnecting = true
-              return
-            }
-            triggerRate = avg
-            triggerThreshold = win.minBytesPerSec
-            reconnectPending = true
-            controller?.abort()
-            return
-          }
-        }
-      }
-
       timer = setInterval(() => {
-        evaluateSpeed()
+        const decision = monitor.sample(performance.now(), loaded)
+        if (decision.reconnect) controller?.abort()
         const now = performance.now()
         if (now - lastTick > 120) {
           lastTick = now
@@ -411,10 +327,9 @@ export const useCacheStore = defineStore('cache', () => {
 
       // 外层循环：首次请求 + 低速重连后的 Range 续传请求
       while (true) {
-        const reconnect = attempt > 0
+        const reconnect = monitor.attempt > 0
         controller = new AbortController()
         reader = null
-        reconnectPending = false
 
         // 先建立连接 / 校验 Range 响应，再读取
         const askHeaders: HeadersInit | undefined = reconnect ? { Range: `bytes=${loaded}-` } : undefined
@@ -423,18 +338,18 @@ export const useCacheStore = defineStore('cache', () => {
           const res = await fetch(item.url, { headers: askHeaders, signal: controller.signal })
 
           if (reconnect) {
-            if (res.status === 206) {
-              const m = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(res.headers.get('content-range') ?? '')
-              if (!m || Number(m[1]) !== loaded) {
-                try {
-                  await res.body?.cancel()
-                } catch {
-                  // 忽略
-                }
-                throw new Error('服务器返回的续传起点不正确')
+            const cls = classifyResumeResponse(res.status, res.headers.get('content-range'), loaded, total)
+            if (cls.kind === 'error') {
+              try {
+                await res.body?.cancel()
+              } catch {
+                // 忽略
               }
-              if (total <= 0 && m[3] !== '*') total = Number(m[3])
-            } else if (res.status === 416 && (total <= 0 || loaded >= total)) {
+              throw new Error(`续传响应异常（HTTP ${res.status}）`)
+            }
+            if (cls.kind === 'range') {
+              if (cls.total !== null) total = cls.total
+            } else if (cls.kind === 'complete') {
               // 已无可下载内容（通常是总大小未知时最后时刻刚好触发重连）：按已下完处理
               try {
                 await res.body?.cancel()
@@ -442,16 +357,13 @@ export const useCacheStore = defineStore('cache', () => {
                 // 忽略
               }
               reachedEnd = true
-            } else if (res.status === 200) {
+            } else {
               // 服务器 / 反代不支持 Range：放弃续传，截断后从头覆盖写入，并停止后续重连
               await writable.truncate(0)
               await writable.seek(0)
               loaded = 0
-              sampleLoaded = 0
               total = Number(res.headers.get('content-length')) || 0
-              stoppedReconnecting = true
-            } else {
-              throw new Error(`HTTP ${res.status}`)
+              monitor.fallbackToFullDownload(performance.now())
             }
           } else {
             if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -478,38 +390,32 @@ export const useCacheStore = defineStore('cache', () => {
           }
         } catch (e) {
           // 低速判定触发的 abort 属于预期重连，不当作失败；其余错误照常抛出
-          if (!reconnectPending) throw e
+          if (!monitor.reconnectPending) throw e
         }
 
         const complete = reachedEnd || (total > 0 && loaded >= total)
         let reconnectNow = false
         if (complete) {
           // 已经收全，忽略计时器可能刚好触发的重连标记
-          reconnectPending = false
-        } else if (reconnectPending) {
+          monitor.clearPending()
+        } else if (monitor.reconnectPending) {
           reconnectNow = true
         } else if (total > 0 && loaded < total) {
           // 连接提前结束（没有收全）
-          if (stoppedReconnecting) throw new Error('下载连接提前结束')
+          if (monitor.stoppedReconnecting) throw new Error('下载连接提前结束')
           reconnectNow = true
         }
         if (!reconnectNow) break
-        if (attempt >= RECONNECT_MAX) throw new Error('多次重连后仍未下载完成')
 
         // 为下一次续传请求做准备：不关闭写流，保留已写入数据，从 loaded 处继续
-        reconnectPending = false
         try {
           await reader?.cancel()
         } catch {
           // 忽略
         }
-        attempt++
-        reconnectStartedAt = performance.now()
-        lastReconnectAt = reconnectStartedAt
-        snapshots = [{ t: reconnectStartedAt, loaded }]
-        sampleLoaded = loaded
-        sampleAt = reconnectStartedAt
-        postReconnectChecked = false
+        if (!monitor.beginReconnect(performance.now(), loaded)) {
+          throw new Error('多次重连后仍未下载完成')
+        }
       }
 
       downloads[item.url] = { loaded, total: total || loaded }

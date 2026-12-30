@@ -53,6 +53,7 @@ pnpm install
 pnpm dev          :: 开发服务器（代理 /api /ws /data /file 到 127.0.0.1:61225）
 pnpm build        :: vue-tsc -b && vite build，输出到 ../aniparty-server-go/ap_public_dist
 pnpm type-check   :: vue-tsc -b
+pnpm test         :: Vitest 单测（src/lib/ 纯 TS 逻辑，node 环境）
 ```
 
 ### 后端（在 `aniparty-server-go/` 下）
@@ -93,7 +94,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -AccessHash <
 ### 验证清单
 
 - 后端：`go vet ./...`、`go test ./...`（httptest 覆盖静态托管、Range、路径穿越、聊天持久化、WS 握手 / 聊天 / 在线 / 限流 / 顶号）。
-- 前端：`pnpm type-check`、`pnpm build`。没有前端单测与浏览器自动化，界面、样式、播放效果由自然人在浏览器里验收。
+- 前端：`pnpm type-check`、`pnpm build`、`pnpm test`（Vitest 只测 `src/lib/` 下的纯 TS 逻辑，如 `downloadPolicy.ts` 的低速重连判定与续传响应分类；没有组件测试与浏览器自动化，界面、样式、播放 / 下载效果由自然人在浏览器里验收）。
 - 每个能跑通的节点提交一次（见第 8 节）。
 
 ## 5. Go 代理（i3 上必须）
@@ -129,7 +130,7 @@ set https_proxy=http://192.168.2.110:10811
   - `src/composables/useSocket.ts`：WebSocket 连接 / 指数退避重连 / 消息分发 / 顶号（4001 不重连）。
   - `src/stores/`：`user.ts`（UUID 与昵称）、`library.ts`、`player.ts`（选择 / 跳转 / 播放意图 / 播完行为）、`chat.ts`（chat 与 presence）、`settings.ts`、`cache.ts`。
   - `src/components/`：`AppHeader`、`LibraryGrid`、`PlayerArea`、`PlaylistInfo`、`EpisodeList`、`OnlineUsers`、`ChatPanel`、`SettingsDialog`、`NicknameDialog`、`AccessGate`。
-  - `src/lib/`：`format.ts`、`identity.ts`、`theme.ts`（明暗主题）、`notify.ts`（提示音 / 桌面通知 / 标题未读）、`utils.ts`（cn）。
+  - `src/lib/`：`format.ts`、`identity.ts`、`theme.ts`（明暗主题）、`notify.ts`（提示音 / 桌面通知 / 标题未读）、`downloadPolicy.ts`（本地缓存下载的低速重连判定 / 续传响应分类，带 `*.test.ts`）、`utils.ts`（cn）。
 - **明暗主题**：默认深色，`index.html` 内联脚本在首屏渲染前应用 `localStorage.ap_theme` 避免闪烁；切换逻辑在 `src/lib/theme.ts`。写样式用 shadcn 语义色变量，亮色下需要另调的颜色加 `dark:` 变体。`index.html` 里的主题初始化脚本与访问口令脚本不要删。
 - **新消息提醒**：逻辑在 `src/lib/notify.ts`（Web Audio 合成提示音、桌面通知、标题未读 `(N) 新消息 · AniParty`）；`main.ts` 必须保留 `import 'vue-sonner/style.css'`，否则 toast 会掉进文档流把页面顶起来。
 - **shadcn-vue CLI 注意**：
