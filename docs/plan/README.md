@@ -426,7 +426,8 @@ aniparty-server-go/
 
 - `vite.config.ts`：`build.outDir = '../aniparty-server-go/ap_public_dist'`，`emptyOutDir: true`；别名 `@ → src`。
 - 开发代理：`/api`、`/ws`（`ws: true`）、`/data`、`/file` → `http://127.0.0.1:61225`。
-- `package.json` 脚本：`dev`、`build`（`vue-tsc -b && vite build`）、`type-check`（`vue-tsc -b`）。
+- `package.json` 脚本：`dev`、`build`（`vue-tsc -b && vite build`）、`type-check`（`vue-tsc -b`）、`test`（`vitest run`）、`test:watch`（`vitest`）。
+- 测试：`vitest.config.ts` 固定 `environment: 'node'`，只收集 `src/**/*.test.ts`；只测 `src/lib/` 下的纯 TS 逻辑（如 `downloadPolicy.ts`），不引入 DOM / 组件测试框架。
 - `index.html` 包含明暗主题初始化脚本与访问口令配置（见 6.6）。
 
 ### 6.3 页面布局（桌面端）
@@ -510,8 +511,9 @@ aniparty-ui-vue3/
 - 选中的目录句柄存 IndexedDB（库 `aniparty-cache`，key `dir-handle`），下次打开自动恢复；权限为 `prompt` 时在设置里点「授权访问目录」重新申请。
 - 目录内文件结构镜像服务器路径：`<所选目录>/media/<番剧目录>/<视频文件名>`，用户可直接在资源管理器里查看或手动删除。扫描 `media/` 重建已缓存索引（不依赖本地清单文件）。
 - 入口：`EpisodeList` 每集右侧的下载图标（下载单集，显示进度百分比 / 已缓存对勾）、选集标题栏的下载图标（顺序缓存整个列表尚未缓存的视频）；同一时刻只跑一个下载任务。
-- 下载：`fetch(item.url)` 流式读取并写入 `fileHandle.createWritable()`，失败时 abort 并清理残留文件。
-- 播放：`resolvePlaybackSource(url)` 若命中缓存则 `getFile()` → `URL.createObjectURL(file)`，否则服务器 URL；切换视频源后释放上一个 blob URL；本地文件不可用时自动从索引移除并回退服务器。播放器副标题在本地播放时显示「本地缓存」小标。
+- 下载：`fetch(item.url)` 流式读取并顺序写入 `fileHandle.createWritable()`（重连时不关闭写流）。低速重连由纯逻辑模块 `src/lib/downloadPolicy.ts` 判定：每秒采样，滑动窗口 10s < 100KB/s、20s < 200KB/s、30s < 300KB/s（封顶）且低于本次峰值 40% 时，abort 当前请求并用 `Range: bytes=<已下载>-` 续传到同一写流；`classifyResumeResponse` 分类续传响应——`206` 校验起点并按需解析总大小、`416` 且已收全或总大小未知视为完成、`200`（服务器 / 反代不支持 Range）截断后从头覆盖并停止重连。重连后有 8 秒冷却，观察 10 秒，连续 2 次无提速或到 10 次上限即停止重连按单流下完；连接没收全提前结束也会续传，最终失败时 abort 写流并清理残留文件。
+- 索引扫描：`scanDirectory()` 跳过并清理 0 字节文件与 Chrome 的 `.crswap` 临时文件（遍历结束后统一删除），避免下载中途关闭浏览器后残留文件被误判为已缓存。
+- 播放：`resolvePlaybackSource(url)` 若命中缓存则 `getFile()` → `URL.createObjectURL(file)`，否则服务器 URL；切换视频源后释放上一个 blob URL；本地文件不可用（含 0 字节）时自动从索引移除并回退服务器。播放器副标题在本地播放时显示「本地缓存」小标。
 - 设置对话框缓存区显示当前目录、授权状态、已缓存数量与总大小，可换目录 / 重新扫描。
 
 **在线用户与「同看」**
@@ -775,7 +777,7 @@ WantedBy=multi-user.target
   - `push` tag `v*`（如 `v0.1.0`；带连字符的如 `v0.2.0-beta.1` 自动标 prerelease）→ 检查、构建、打包，并用 `GITHUB_TOKEN` + `gh release create --draft --notes-file` 创建 **Draft Release**（附件 `aniparty-linux-amd64.tar.gz`、`SHA256SUMS`，标题 `AniParty <tag>`；正文从 `CHANGELOG.md` 提取当前 tag 的 `## [tag]` 小节，末尾附 CHANGELOG 链接；缺少该小节或内容为空时 release job 失败）；草稿只有仓库协作者可见，由自然人在 GitHub 网页检查后手动 **Publish**。同一 tag 重跑时若已有 Draft 则用 `gh release edit --notes-file` 更新说明并用 `gh release upload` 更新附件；已发布则报错不覆盖。
   - `workflow_dispatch` → 只检查、构建、上传 Actions artifact（`VERSION` 为 `dev-<sha>`，artifact 名 `release-package`，保留 14 天），不创建 Release，供正式打 tag 前试跑。
 - 检查与构建（`ubuntu-latest`；Node 22 + pnpm 10.8.1；Go 版本从 `aniparty-server-go/go.mod` 读取）：
-  - 前端：`pnpm install --frozen-lockfile`、`pnpm type-check`、`pnpm build`（输出到 `aniparty-server-go/ap_public_dist`）。
+  - 前端：`pnpm install --frozen-lockfile`、`pnpm type-check`、`pnpm test`、`pnpm build`（输出到 `aniparty-server-go/ap_public_dist`）。
   - 后端：`go vet ./...`、`go test ./...`、`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w"`。
   - 组装发布目录：`aniparty-server`、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`（= tag 或 `dev-<sha>`）；按 `scripts=755`、属主 `0:0` 打成 `aniparty-linux-amd64.tar.gz`，生成 `SHA256SUMS`；**不含任何数据目录**（`ap_public_data/`、`ap_public_file/`、`ap_data/`、`tmp/`、`ap-ai-memory/`，workflow 步骤内校验目录名与 `chat.jsonl`）。
   - 附件用固定文件名，方便 `https://github.com/haruki1953/ani-party/releases/latest/download/aniparty-linux-amd64.tar.gz` 直链（`latest` 只指向已 Publish 的正式 Release）。
@@ -802,7 +804,7 @@ WantedBy=multi-user.target
 - 项目简介与三个子目录的职责；完整方案在 `docs/plan/README.md`。
 - 技术栈与版本：Vue3 + TS + Vite + pnpm + Tailwind v4 + shadcn-vue（Nova）；Go 1.26 + 标准库 + `coder/websocket`。
 - 常用命令：
-  - 前端：`pnpm install`、`pnpm dev`、`pnpm build`、`pnpm type-check`
+  - 前端：`pnpm install`、`pnpm dev`、`pnpm build`、`pnpm type-check`、`pnpm test`
   - 后端：`go run .`、`go vet ./...`、`go test ./...`
   - 发布：`.github/workflows/release.yml` 在 tag `v*` 上构建 `aniparty-linux-amd64.tar.gz` + `SHA256SUMS` 并创建 Draft Release；`scripts/build-release.ps1` 为离线备选。
 - Go 代理：在同一个 cmd 会话里先执行

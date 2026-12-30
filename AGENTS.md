@@ -73,7 +73,7 @@ go test ./...
 
 ### 发布（GitHub Actions，推荐）
 
-- 发版：发布相关文件提交干净后打 tag 并推送（如 `git tag v0.1.3`、`git push origin v0.1.3`，推 tag 前需用户同意；本地预览用的 `library.json` 不参与发布包，可保持未提交）。`.github/workflows/release.yml` 会自动检查 / 构建 / 打包，并创建 **Draft Release**：正文自动取自 `CHANGELOG.md` 中对应 `[版本号]` 小节（缺少该小节会失败），附件固定名 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`，由自然人在 GitHub 网页确认后点 Publish。
+- 发版：发布相关文件提交干净后打 tag 并推送（如 `git tag v0.1.3`、`git push origin v0.1.3`，推 tag 前需用户同意；本地预览用的 `library.json` 不参与发布包，可保持未提交）。`.github/workflows/release.yml` 会自动检查（含前端 `pnpm test`）/ 构建 / 打包，并创建 **Draft Release**：正文自动取自 `CHANGELOG.md` 中对应 `[版本号]` 小节（缺少该小节会失败），附件固定名 `aniparty-linux-amd64.tar.gz` 与 `SHA256SUMS`，由自然人在 GitHub 网页确认后点 Publish。
 - 发布包内容：`aniparty-server`（linux/amd64）、`ap_public_dist/`、`AGENTS.md`、`.opencode/`、`scripts/`、`VERSION`；属主 `0:0`、脚本 755，**不含任何数据目录**（workflow 里有校验）。
 - `workflow_dispatch` 只试跑检查 / 构建并上传 Actions artifact（`VERSION` 为 `dev-<sha>`），不创建 Release。
 - workflow 不引用 secrets、不注入访问口令：直接使用 `aniparty-ui-vue3/index.html` 已提交的 `__AP_ACCESS_HASH__` / `__AP_ACCESS_NOTE__`；要启用口令就在打 tag 前改好并提交。
@@ -161,4 +161,4 @@ set https_proxy=http://192.168.2.110:10811
 - 中文提交信息不要用 cmd 的 `echo` 或 `-m "..."`（cmd 代码页 936 会写成 GBK 导致乱码，引号还会被错误拆分）；用 `write` 工具把信息写到 UTF-8 临时文件后 `git commit -F <文件>`，提交后 `git log -1` 确认一遍。
 - **GitHub 远程**：`origin` = `https://github.com/haruki1953/ani-party.git`（公开仓库），本地 `main` 跟踪 `origin/main`。经用户授权，i3 可把 `main` 普通推送到 `origin`（`git push`）；`push --force`、改写已推送历史、推送其他分支 / tag 前必须先征得用户同意。速龙侧仓库独立，是否同步由自然人决定。
 - **凭据**：GitHub PAT 存在 i3 的 Windows 凭据管理器（全局 `credential.helper = wincred`，旧版 GCM 在此机器不可用），`git push` 会自动认证。不要把 token 写进仓库文件、`AGENTS.md`、文档或命令历史，也不要向用户索要已保存的 token。
-- **CI/CD**：`.github/workflows/release.yml` 已在 tag `v*` 上自动检查、构建并创建 Draft Release（`.github/workflows/` 的改动推送需要 PAT 具备 `workflow` scope）；`workflow_dispatch` 可试跑。发布包附件固定名 `aniparty-linux-amd64.tar.gz` + `SHA256SUMS`，本地 `build-release.ps1` 保留为离线备选。部署入口见 README + `docs/deploy-with-ai.md`，设计见 `docs/plan/README.md` 8.4 / 8.5。
+- **CI/CD**：`.github/workflows/release.yml` 已在 tag `v*` 上自动检查（前端 `type-check` / `test` / `build`、后端 `vet` / `test`）、构建并创建 Draft Release（`.github/workflows/` 的改动推送需要 PAT 具备 `workflow` scope）；`workflow_dispatch` 可试跑。发布包附件固定名 `aniparty-linux-amd64.tar.gz` + `SHA256SUMS`，本地 `build-release.ps1` 保留为离线备选。部署入口见 README + `docs/deploy-with-ai.md`，设计见 `docs/plan/README.md` 8.4 / 8.5。

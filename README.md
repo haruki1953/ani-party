@@ -20,7 +20,7 @@
 - **新消息提醒**：Web Audio 合成提示音、系统通知（需 HTTPS / localhost 且授权）、标签页标题未读提示；聊天室右上角可开关静音 / 通知。
 - **明暗主题**：顶栏太阳 / 月亮按钮切换，默认深色，选择记在 `localStorage`。
 - **纯前端设置**（顶栏齿轮）：进入播放列表是否立即播放（关闭后未点播放不加载视频，省流量）、播放内容列宽度、播完行为（暂停 / 单集循环 / 自动下一集 / 列表循环 / 随机播放）；只影响当前浏览器。
-- **本地视频缓存**：Chrome / Edge 的 File System Access API，把视频下载到自选本地目录（`media/番剧目录/文件名`）；播放时命中缓存直接播放本地文件，不占服务器流量。需要 HTTPS 或 localhost。
+- **本地视频缓存**：Chrome / Edge 的 File System Access API，把视频下载到自选本地目录（`media/番剧目录/文件名`）；下载持续低速时会自动断线续传；播放时命中缓存直接播放本地文件，不占服务器流量。需要 HTTPS 或 localhost。
 - **可选访问口令**：纯前端 `index.html` 里的 SHA-256 门帘，不是安全机制。
 
 ## 目录结构
@@ -50,6 +50,7 @@ ani-party/
 :: 前端（在 aniparty-ui-vue3/ 下）
 pnpm install
 pnpm build          :: 构建产物输出到 ../aniparty-server-go/ap_public_dist
+pnpm test           :: Vitest 单测（src/lib 纯 TS 逻辑）
 
 :: 后端（在 aniparty-server-go/ 下，需先在同一个 cmd 会话设置代理）
 set http_proxy=http://192.168.2.110:10811
