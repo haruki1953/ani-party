@@ -162,18 +162,19 @@ export const useCacheStore = defineStore('cache', () => {
         for await (const [playlistDirName, entry] of mediaDir.entries()) {
           if (entry.kind !== 'directory') continue
           const playlistDir = entry as FileSystemDirectoryHandle
+          // createWritable 会先写 .crswap 临时文件；下载中途关闭页面时目标文件可能残留 0 字节。
+          // 这类残留不算已缓存，遍历结束后统一清理（遍历时删除目录项可能漏扫或抛错）。
+          const staleNames: string[] = []
           for await (const [fileName, fileEntry] of playlistDir.entries()) {
             if (fileEntry.kind !== 'file') continue
-            // createWritable 会先写 .crswap 临时文件；下载中途关闭页面时目标文件可能残留 0 字节。
-            // 这类残留不算已缓存，顺手清理掉。
             if (fileName.toLowerCase().endsWith('.crswap')) {
-              await playlistDir.removeEntry(fileName).catch(() => {})
+              staleNames.push(fileName)
               continue
             }
             try {
               const size = (await (fileEntry as FileSystemFileHandle).getFile()).size
               if (size <= 0) {
-                await playlistDir.removeEntry(fileName).catch(() => {})
+                staleNames.push(fileName)
                 continue
               }
               const url = `/file/media/${playlistDirName}/${fileName}`
@@ -182,6 +183,9 @@ export const useCacheStore = defineStore('cache', () => {
             } catch {
               // 单个文件读不到大小不影响缓存列表
             }
+          }
+          for (const name of staleNames) {
+            await playlistDir.removeEntry(name).catch(() => {})
           }
         }
       }
@@ -321,10 +325,14 @@ export const useCacheStore = defineStore('cache', () => {
     // 低速重连状态
     let attempt = 0 // 0 = 首次请求，>0 = 重连次数
     let peakRate = 0 // 本次下载观察到的最高采样速率（字节/秒）
-    let samples: number[] = [] // 最近每秒的采样速率（字节/秒）
+    /** 采样快照（时间 + 已下载字节），用于按真实经过时间计算窗口平均速度 */
+    let snapshots: Array<{ t: number; loaded: number }> = []
     let sampleLoaded = 0
-    let sampleAt = performance.now()
+    const startedAt = performance.now()
+    let sampleAt = startedAt
+    snapshots.push({ t: startedAt, loaded: 0 })
     let lastReconnectAt = -Infinity
+    let reconnectStartedAt = startedAt
     let stoppedReconnecting = false
     /** 连续没有明显提速的重连次数 */
     let noGainReconnects = 0
@@ -345,13 +353,29 @@ export const useCacheStore = defineStore('cache', () => {
         const rate = Math.max(0, loaded - sampleLoaded) / elapsed
         sampleLoaded = loaded
         if (rate > peakRate) peakRate = rate
-        samples.push(rate)
-        if (samples.length > 30) samples.shift()
+        snapshots.push({ t: now, loaded })
+        // 只保留最近约 31 秒；snapshots[0] 始终是 31 秒前或更早的最后一个快照，作为 30 秒窗口的基点
+        while (snapshots.length > 2 && snapshots[1].t <= now - 31000) snapshots.shift()
 
-        // 重连后观察前 10 秒，判断这次重连是否有效
-        if (attempt > 0 && samples.length === 10 && !postReconnectChecked) {
+        /** 最近 seconds 秒的窗口平均速度（字节/秒）；历史不够长返回 null */
+        const windowRate = (seconds: number): number | null => {
+          const target = now - seconds * 1000
+          if (snapshots.length === 0 || snapshots[0].t > target) return null
+          let base = snapshots[0]
+          for (const s of snapshots) {
+            if (s.t <= target) base = s
+            else break
+          }
+          const span = (now - base.t) / 1000
+          if (span <= 0) return null
+          return Math.max(0, loaded - base.loaded) / span
+        }
+
+        // 重连后按真实经过时间观察满 10 秒，判断这次重连是否有效
+        if (attempt > 0 && !postReconnectChecked && now - reconnectStartedAt >= 10000) {
           postReconnectChecked = true
-          const avg = samples.reduce((a, b) => a + b, 0) / samples.length
+          const span = (now - reconnectStartedAt) / 1000
+          const avg = Math.max(0, loaded - snapshots[0].loaded) / span
           if (avg < Math.max(triggerThreshold * 0.5, triggerRate * 1.15)) noGainReconnects++
           else noGainReconnects = 0
           if (noGainReconnects >= RECONNECT_MAX_NO_GAIN) stoppedReconnecting = true
@@ -360,9 +384,8 @@ export const useCacheStore = defineStore('cache', () => {
         if (stoppedReconnecting || reconnectPending) return
         if (now - lastReconnectAt < RECONNECT_COOLDOWN_MS) return
         for (const win of SPEED_WINDOWS) {
-          if (samples.length < win.seconds) continue
-          const recent = samples.slice(-win.seconds)
-          const avg = recent.reduce((a, b) => a + b, 0) / win.seconds
+          const avg = windowRate(win.seconds)
+          if (avg === null) continue
           if (avg < win.minBytesPerSec && avg < peakRate * SPEED_PEAK_RATIO) {
             if (attempt >= RECONNECT_MAX) {
               stoppedReconnecting = true
@@ -395,6 +418,7 @@ export const useCacheStore = defineStore('cache', () => {
 
         // 先建立连接 / 校验 Range 响应，再读取
         const askHeaders: HeadersInit | undefined = reconnect ? { Range: `bytes=${loaded}-` } : undefined
+        let reachedEnd = false
         try {
           const res = await fetch(item.url, { headers: askHeaders, signal: controller.signal })
 
@@ -410,6 +434,14 @@ export const useCacheStore = defineStore('cache', () => {
                 throw new Error('服务器返回的续传起点不正确')
               }
               if (total <= 0 && m[3] !== '*') total = Number(m[3])
+            } else if (res.status === 416 && (total <= 0 || loaded >= total)) {
+              // 已无可下载内容（通常是总大小未知时最后时刻刚好触发重连）：按已下完处理
+              try {
+                await res.body?.cancel()
+              } catch {
+                // 忽略
+              }
+              reachedEnd = true
             } else if (res.status === 200) {
               // 服务器 / 反代不支持 Range：放弃续传，截断后从头覆盖写入，并停止后续重连
               await writable.truncate(0)
@@ -426,20 +458,22 @@ export const useCacheStore = defineStore('cache', () => {
             total = Number(res.headers.get('content-length')) || 0
           }
           downloads[item.url] = { loaded, total }
-          if (!res.body) throw new Error(`HTTP ${res.status}`)
 
-          reader = res.body.getReader()
-          while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            if (!value) continue
-            // fetch 的流分块实际由 ArrayBuffer 支撑，类型上收窄一下即可写入
-            await writable.write(value as Uint8Array<ArrayBuffer>)
-            loaded += value.byteLength
-            const now = performance.now()
-            if (now - lastTick > 120) {
-              lastTick = now
-              downloads[item.url] = { loaded, total }
+          if (!reachedEnd) {
+            if (!res.body) throw new Error(`HTTP ${res.status}`)
+            reader = res.body.getReader()
+            while (true) {
+              const { done, value } = await reader.read()
+              if (done) break
+              if (!value) continue
+              // fetch 的流分块实际由 ArrayBuffer 支撑，类型上收窄一下即可写入
+              await writable.write(value as Uint8Array<ArrayBuffer>)
+              loaded += value.byteLength
+              const now = performance.now()
+              if (now - lastTick > 120) {
+                lastTick = now
+                downloads[item.url] = { loaded, total }
+              }
             }
           }
         } catch (e) {
@@ -447,7 +481,7 @@ export const useCacheStore = defineStore('cache', () => {
           if (!reconnectPending) throw e
         }
 
-        const complete = total > 0 && loaded >= total
+        const complete = reachedEnd || (total > 0 && loaded >= total)
         let reconnectNow = false
         if (complete) {
           // 已经收全，忽略计时器可能刚好触发的重连标记
@@ -470,10 +504,11 @@ export const useCacheStore = defineStore('cache', () => {
           // 忽略
         }
         attempt++
-        lastReconnectAt = performance.now()
-        samples = []
+        reconnectStartedAt = performance.now()
+        lastReconnectAt = reconnectStartedAt
+        snapshots = [{ t: reconnectStartedAt, loaded }]
         sampleLoaded = loaded
-        sampleAt = performance.now()
+        sampleAt = reconnectStartedAt
         postReconnectChecked = false
       }
 
