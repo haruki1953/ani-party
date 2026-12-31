@@ -11,16 +11,23 @@ export interface FrontendSettings {
   contentMaxWidth: number
   /** 视频播放完毕后的行为 */
   endAction: EndAction
+  /** 播放音量（百分比 0–100），同时与播放器原生控制条双向同步并持久化 */
+  volume: number
 }
 
 export const CONTENT_WIDTH_MIN = 640
 export const CONTENT_WIDTH_MAX = 1800
 export const CONTENT_WIDTH_STEP = 20
 
+export const VOLUME_MIN = 0
+export const VOLUME_MAX = 100
+export const VOLUME_STEP = 5
+
 export const DEFAULT_SETTINGS: FrontendSettings = {
   autoplayOnEnter: true,
   contentMaxWidth: 1200,
   endAction: 'next',
+  volume: 50,
 }
 
 const END_ACTIONS: EndAction[] = ['pause', 'repeat-one', 'next', 'loop-list', 'shuffle']
@@ -41,6 +48,12 @@ export function normalizeContentWidth(value: unknown): number {
   return Math.round(clamped / CONTENT_WIDTH_STEP) * CONTENT_WIDTH_STEP
 }
 
+export function normalizeVolume(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(n)) return DEFAULT_SETTINGS.volume
+  return Math.round(Math.min(VOLUME_MAX, Math.max(VOLUME_MIN, n)))
+}
+
 function loadSettings(): FrontendSettings {
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<FrontendSettings> | null
@@ -52,6 +65,7 @@ function loadSettings(): FrontendSettings {
       endAction: END_ACTIONS.includes(raw.endAction as EndAction)
         ? (raw.endAction as EndAction)
         : DEFAULT_SETTINGS.endAction,
+      volume: raw.volume === undefined ? DEFAULT_SETTINGS.volume : normalizeVolume(raw.volume),
     }
   } catch {
     return { ...DEFAULT_SETTINGS }

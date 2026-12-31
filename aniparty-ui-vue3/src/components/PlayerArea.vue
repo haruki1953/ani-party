@@ -5,10 +5,12 @@ import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon, PlayIcon } from '@lucid
 import { Button } from '@/components/ui/button'
 import { usePlayerStore } from '@/stores/player'
 import { useCacheStore } from '@/stores/cache'
+import { normalizeVolume, useSettingsStore } from '@/stores/settings'
 import { formatTime } from '@/lib/format'
 
 const player = usePlayerStore()
 const cache = useCacheStore()
+const settings = useSettingsStore()
 const videoEl = ref<HTMLVideoElement | null>(null)
 
 /** <video> 是否已经挂上视频源（关闭「进入即播放」时，未点击播放前不加载任何视频数据） */
@@ -100,6 +102,20 @@ function onLoadedMetadata() {
   }
 }
 
+/** 把设置里的音量（百分比）应用到 <video> */
+function applyVolume() {
+  const el = videoEl.value
+  if (el) el.volume = settings.settings.volume / 100
+}
+
+/** 用户通过 <video> 原生控制条调音量时写回设置；只同步 volume，不持久化临时静音状态 */
+function onVolumeChange() {
+  const el = videoEl.value
+  if (!el) return
+  const pct = Math.round(el.volume * 100)
+  if (pct !== settings.settings.volume) settings.settings.volume = normalizeVolume(pct)
+}
+
 function onPlay() {
   player.setPaused(false)
 }
@@ -138,6 +154,7 @@ function onError() {
 }
 
 onMounted(() => {
+  applyVolume()
   player.registerVideo(videoEl.value)
   void loadCurrent()
 })
@@ -154,6 +171,8 @@ watch(
     void loadCurrent()
   },
 )
+
+watch(() => settings.settings.volume, applyVolume)
 </script>
 
 <template>
@@ -167,6 +186,7 @@ watch(
         playsinline
         preload="metadata"
         @loadedmetadata="onLoadedMetadata"
+        @volumechange="onVolumeChange"
         @play="onPlay"
         @pause="onPause"
         @timeupdate="onTimeUpdate"

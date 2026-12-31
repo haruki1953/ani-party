@@ -18,7 +18,11 @@ import {
   CONTENT_WIDTH_MIN,
   CONTENT_WIDTH_STEP,
   END_ACTION_OPTIONS,
+  VOLUME_MAX,
+  VOLUME_MIN,
+  VOLUME_STEP,
   normalizeContentWidth,
+  normalizeVolume,
   useSettingsStore,
   type EndAction,
 } from '@/stores/settings'
@@ -34,6 +38,14 @@ const contentWidthModel = computed<number[]>({
   set: (value) => {
     const next = Array.isArray(value) ? value[0] : undefined
     if (typeof next === 'number') settings.settings.contentMaxWidth = normalizeContentWidth(next)
+  },
+})
+
+const volumeModel = computed<number[]>({
+  get: () => [settings.settings.volume],
+  set: (value) => {
+    const next = Array.isArray(value) ? value[0] : undefined
+    if (typeof next === 'number') settings.settings.volume = normalizeVolume(next)
   },
 })
 
@@ -88,6 +100,22 @@ function onEndActionChange(value: unknown) {
             :max="CONTENT_WIDTH_MAX"
             :step="CONTENT_WIDTH_STEP"
           />
+        </div>
+
+        <!-- 音量 -->
+        <div class="flex flex-col gap-3 rounded-lg border border-border p-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex min-w-0 flex-col gap-0.5">
+              <span class="text-sm font-medium">音量</span>
+              <span class="text-xs leading-relaxed text-muted-foreground">
+                默认 50%；用播放器控制条调整的音量也会记在这里
+              </span>
+            </div>
+            <span class="shrink-0 text-xs tabular-nums text-muted-foreground">
+              {{ settings.settings.volume }}%
+            </span>
+          </div>
+          <Slider v-model="volumeModel" :min="VOLUME_MIN" :max="VOLUME_MAX" :step="VOLUME_STEP" />
         </div>
 
         <!-- 播放完毕后的行为 -->
