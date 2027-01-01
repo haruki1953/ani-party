@@ -94,10 +94,13 @@ function onDownloadAll() {
               <span
                 v-if="cache.isDownloading(item.url)"
                 class="flex items-center gap-1 text-[10px] tabular-nums text-muted-foreground"
-                title="正在缓存到本地"
+                :title="cache.downloadWaitSeconds(item.url) > 0 ? '下载低速，等待后重连续传' : '正在缓存到本地'"
               >
                 <Loader2Icon class="size-3 animate-spin" />
-                <template v-if="cache.downloadPercent(item.url) >= 0">{{ cache.downloadPercent(item.url) }}%</template>
+                <template v-if="cache.downloadWaitSeconds(item.url) > 0">
+                  等待重连 {{ cache.downloadWaitSeconds(item.url) }}s
+                </template>
+                <template v-else-if="cache.downloadPercent(item.url) >= 0">{{ cache.downloadPercent(item.url) }}%</template>
               </span>
               <span
                 v-else-if="cache.isCached(item.url)"

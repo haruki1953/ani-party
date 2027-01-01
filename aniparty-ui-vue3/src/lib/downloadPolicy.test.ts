@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   DownloadSpeedMonitor,
   RECONNECT_MAX,
+  RECONNECT_MAX_NO_GAIN,
   classifyResumeResponse,
+  reconnectWaitMs,
 } from '@/lib/downloadPolicy'
 import type { SpeedDecision } from '@/lib/downloadPolicy'
 
@@ -102,25 +104,48 @@ describe('DownloadSpeedMonitor', () => {
     expect(monitor.reconnectPending).toBe(false)
   })
 
-  it('连续两次重连无提速后停止重连', () => {
+  it('连续 5 次重连无提速后停止重连，期间无提速计数逐次累加', () => {
+    const monitor = new DownloadSpeedMonitor(0)
+    const driver = createDriver(monitor)
+
+    driver.run(5, MB)
+    expect(countReconnects(driver.run(20, 50 * KB))).toBe(1)
+    expect(monitor.consecutiveNoGain).toBe(0)
+
+    for (let i = 1; i <= RECONNECT_MAX_NO_GAIN; i++) {
+      expect(monitor.beginReconnect(driver.now, driver.loaded)).toBe(true)
+      const decisions = driver.run(10, 50 * KB)
+      expect(monitor.consecutiveNoGain).toBe(i)
+      if (i < RECONNECT_MAX_NO_GAIN) {
+        // 先判无提速，再满足 10 秒窗口触发下一次重连
+        expect(countReconnects(decisions)).toBe(1)
+        expect(monitor.stoppedReconnecting).toBe(false)
+      } else {
+        // 第 5 次无提速：停止重连
+        expect(countReconnects(decisions)).toBe(0)
+        expect(decisions.some((d) => d.stopReconnecting)).toBe(true)
+        expect(monitor.stoppedReconnecting).toBe(true)
+      }
+    }
+  })
+
+  it('重连提速后连续无提速计数清零', () => {
     const monitor = new DownloadSpeedMonitor(0)
     const driver = createDriver(monitor)
 
     driver.run(5, MB)
     expect(countReconnects(driver.run(20, 50 * KB))).toBe(1)
 
-    // 第一次重连后仍然 50KB/s：先判无提速，再满足 10 秒窗口触发第二次重连
+    // 第一次重连后仍 50KB/s：无提速计数变为 1 并再次触发重连
     expect(monitor.beginReconnect(driver.now, driver.loaded)).toBe(true)
-    let decisions = driver.run(10, 50 * KB)
-    expect(countReconnects(decisions)).toBe(1)
-    expect(monitor.stoppedReconnecting).toBe(false)
+    expect(countReconnects(driver.run(10, 50 * KB))).toBe(1)
+    expect(monitor.consecutiveNoGain).toBe(1)
 
-    // 第二次重连后仍 50KB/s：连续 2 次无提速 → 停止重连
+    // 第二次重连后回到 200KB/s：算有提速，计数清零
+    monitor.clearPending()
     expect(monitor.beginReconnect(driver.now, driver.loaded)).toBe(true)
-    decisions = driver.run(10, 50 * KB)
-    expect(countReconnects(decisions)).toBe(0)
-    expect(decisions[decisions.length - 1].stopReconnecting).toBe(true)
-    expect(monitor.stoppedReconnecting).toBe(true)
+    expect(countReconnects(driver.run(20, 200 * KB))).toBe(0)
+    expect(monitor.consecutiveNoGain).toBe(0)
   })
 
   it('重连达到上限后不再触发重连', () => {
@@ -164,6 +189,21 @@ describe('DownloadSpeedMonitor', () => {
     expect(monitor.reconnectPending).toBe(false)
     const decisions = driver.run(60, 50 * KB)
     expect(countReconnects(decisions)).toBe(0)
+  })
+})
+
+describe('reconnectWaitMs', () => {
+  it('普通重连等 10 秒，连续无提速时每次加 10 秒', () => {
+    expect(reconnectWaitMs(0)).toBe(10000)
+    expect(reconnectWaitMs(1)).toBe(20000)
+    expect(reconnectWaitMs(2)).toBe(30000)
+    expect(reconnectWaitMs(3)).toBe(40000)
+    expect(reconnectWaitMs(4)).toBe(50000)
+  })
+
+  it('非法 / 负数按普通重连处理', () => {
+    expect(reconnectWaitMs(-1)).toBe(10000)
+    expect(reconnectWaitMs(Number.NaN)).toBe(10000)
   })
 })
 

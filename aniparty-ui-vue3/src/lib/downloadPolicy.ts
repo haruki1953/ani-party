@@ -16,9 +16,17 @@ export const RECONNECT_COOLDOWN_MS = 8000
 /** 单个文件最多重连次数 */
 export const RECONNECT_MAX = 10
 /** 连续这么多次重连都没有明显提速就放弃重连，按单流下完 */
-export const RECONNECT_MAX_NO_GAIN = 2
+export const RECONNECT_MAX_NO_GAIN = 5
 /** 重连后观察多久判断这次重连是否有效（毫秒） */
 export const RECONNECT_EVAL_MS = 10000
+/** 重连前等待基数：普通重连等 10 秒，连续无提速时依次递增 20s、30s…… */
+export const RECONNECT_WAIT_STEP_MS = 10000
+
+/** 重连前等待时长：普通重连 10 秒；连续无提速时每次递增 10 秒（10s、20s、30s……） */
+export function reconnectWaitMs(consecutiveNoGain: number): number {
+  const n = Number.isFinite(consecutiveNoGain) ? Math.max(0, Math.floor(consecutiveNoGain)) : 0
+  return (n + 1) * RECONNECT_WAIT_STEP_MS
+}
 
 export interface SpeedSnapshot {
   t: number
@@ -65,6 +73,11 @@ export class DownloadSpeedMonitor {
 
   get stoppedReconnecting(): boolean {
     return this.stopped
+  }
+
+  /** 当前连续无提速的重连次数（某次重连提速后清零） */
+  get consecutiveNoGain(): number {
+    return this.noGainReconnects
   }
 
   /** 最近 seconds 秒的窗口平均速度（字节/秒）；历史不够长返回 null */

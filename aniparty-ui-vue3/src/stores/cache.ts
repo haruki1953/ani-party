@@ -3,8 +3,10 @@ import { computed, reactive, ref, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
 import {
   DownloadSpeedMonitor,
+  RECONNECT_MAX,
   SPEED_SAMPLE_MS,
   classifyResumeResponse,
+  reconnectWaitMs,
 } from '@/lib/downloadPolicy'
 import type { MediaItem, Playlist } from '@/types'
 
@@ -22,6 +24,8 @@ export type CachePermission = 'granted' | 'prompt' | 'denied' | 'none'
 interface DownloadProgress {
   loaded: number
   total: number
+  /** 正在等待重连时的剩余秒数；不在等待时不存在 */
+  waitingReconnectSec?: number
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -122,6 +126,11 @@ export const useCacheStore = defineStore('cache', () => {
     const p = downloads[url]
     if (!p || p.total <= 0) return -1
     return Math.min(99, Math.floor((p.loaded / p.total) * 100))
+  }
+
+  /** 等待重连的剩余秒数；不在等待时返回 0 */
+  function downloadWaitSeconds(url: string): number {
+    return downloads[url]?.waitingReconnectSec ?? 0
   }
 
   function clearCachedIndex() {
@@ -312,9 +321,9 @@ export const useCacheStore = defineStore('cache', () => {
     // 低速重连判定在纯逻辑模块里，便于单元测试
     const monitor = new DownloadSpeedMonitor(performance.now(), 0)
 
-    try {
-      writable = await fileHandle.createWritable()
-
+    /** 启动 / 恢复每秒采样计时器（等待重连期间会暂停） */
+    const startTimer = () => {
+      if (timer !== null) return
       timer = setInterval(() => {
         const decision = monitor.sample(performance.now(), loaded)
         if (decision.reconnect) controller?.abort()
@@ -324,6 +333,30 @@ export const useCacheStore = defineStore('cache', () => {
           downloads[item.url] = { loaded, total }
         }
       }, SPEED_SAMPLE_MS)
+    }
+
+    /** 重连前等待：暂停速度采样，显示剩余秒数倒计时 */
+    const waitBeforeReconnect = async (ms: number) => {
+      if (timer !== null) {
+        clearInterval(timer)
+        timer = null
+      }
+      let remainMs = ms
+      while (remainMs > 0) {
+        downloads[item.url] = {
+          loaded,
+          total,
+          waitingReconnectSec: Math.ceil(remainMs / 1000),
+        }
+        const step = Math.min(1000, remainMs)
+        await new Promise<void>((resolve) => setTimeout(resolve, step))
+        remainMs -= step
+      }
+    }
+
+    try {
+      writable = await fileHandle.createWritable()
+      startTimer()
 
       // 外层循环：首次请求 + 低速重连后的 Range 续传请求
       while (true) {
@@ -413,9 +446,16 @@ export const useCacheStore = defineStore('cache', () => {
         } catch {
           // 忽略
         }
+        if (monitor.attempt >= RECONNECT_MAX) {
+          throw new Error('多次重连后仍未下载完成')
+        }
+        // 等待后再重连：普通重连等 10 秒；连续无提速时依次递增 20s、30s……
+        await waitBeforeReconnect(reconnectWaitMs(monitor.consecutiveNoGain))
         if (!monitor.beginReconnect(performance.now(), loaded)) {
           throw new Error('多次重连后仍未下载完成')
         }
+        downloads[item.url] = { loaded, total }
+        startTimer()
       }
 
       downloads[item.url] = { loaded, total: total || loaded }
@@ -556,6 +596,7 @@ export const useCacheStore = defineStore('cache', () => {
     isCached,
     isDownloading,
     downloadPercent,
+    downloadWaitSeconds,
     init,
     chooseDirectory,
     authorize,
