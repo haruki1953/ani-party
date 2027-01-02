@@ -90,7 +90,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-screen w-full min-w-[890px] overflow-hidden bg-background text-foreground">
+  <div class="flex h-full w-full min-w-[890px] overflow-hidden bg-background text-foreground">
     <!-- 左侧：顶栏 + 番剧库 / 播放器（顶栏只覆盖左半侧，右半侧聊天栏上下贯通） -->
     <div class="flex min-w-0 flex-1 flex-col">
       <AppHeader />

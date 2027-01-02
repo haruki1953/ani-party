@@ -130,6 +130,12 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* 高度用百分比链而不是 100vh：出现横向滚动条时 100vh 会把滚动条高度也算进去，导致额外出现纵向滚动条 */
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
   body {
     @apply bg-background font-sans text-foreground antialiased;
   }
