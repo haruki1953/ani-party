@@ -34,7 +34,7 @@ const typeLabel = computed(() => {
 
 <template>
   <Card v-if="playlist" class="gap-0 py-0">
-    <CardContent class="flex gap-4 p-4">
+    <CardContent class="flex items-start gap-4 p-4">
       <div class="aspect-[3/4] w-28 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
         <img
           v-if="showCover"

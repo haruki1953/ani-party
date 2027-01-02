@@ -90,7 +90,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+  <div class="flex h-screen w-full min-w-[890px] overflow-hidden bg-background text-foreground">
     <!-- 左侧：顶栏 + 番剧库 / 播放器（顶栏只覆盖左半侧，右半侧聊天栏上下贯通） -->
     <div class="flex min-w-0 flex-1 flex-col">
       <AppHeader />
@@ -102,9 +102,12 @@ onBeforeUnmount(() => {
           :style="{ maxWidth: `${settings.settings.contentMaxWidth}px` }"
         >
           <PlayerArea />
-          <div class="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-4">
-            <PlaylistInfo />
-            <EpisodeList />
+          <!-- 宽屏时详情与选集并排，窄屏（<1100px）时纵向依次显示选集、播放列表详情 -->
+          <div
+            class="flex flex-col gap-4 min-[1100px]:grid min-[1100px]:grid-cols-[minmax(0,1fr)_300px] min-[1100px]:items-start"
+          >
+            <PlaylistInfo class="order-2 min-[1100px]:order-1" />
+            <EpisodeList class="order-1 min-[1100px]:order-2" />
           </div>
         </div>
       </main>

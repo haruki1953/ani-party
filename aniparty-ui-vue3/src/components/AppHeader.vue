@@ -49,14 +49,15 @@ const badgeClass = computed(() => {
 
 <template>
   <header class="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
-    <div class="flex shrink-0 items-center gap-2">
+    <!-- 窄屏（<1100px）下隐藏品牌与分隔线，给番剧名和操作区留空间 -->
+    <div class="hidden shrink-0 items-center gap-2 min-[1100px]:flex">
       <span class="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
         <ClapperboardIcon class="size-4" />
       </span>
       <span class="text-base font-semibold tracking-tight">AniParty</span>
     </div>
 
-    <div class="mx-1 h-5 w-px shrink-0 bg-border" />
+    <div class="mx-1 hidden h-5 w-px shrink-0 bg-border min-[1100px]:block" />
 
     <Button :variant="player.hasSelection ? 'ghost' : 'secondary'" size="sm" class="shrink-0" @click="player.clearSelection()">
       <LayoutGridIcon />
@@ -91,7 +92,13 @@ const badgeClass = computed(() => {
         <SunIcon v-if="theme === 'dark'" />
         <MoonIcon v-else />
       </Button>
-      <Button variant="ghost" size="sm" class="max-w-[160px]" title="修改昵称" @click="user.openNameDialog()">
+      <Button
+        variant="ghost"
+        size="sm"
+        class="max-w-[120px] min-[1100px]:max-w-[160px]"
+        title="修改昵称"
+        @click="user.openNameDialog()"
+      >
         <PencilIcon class="shrink-0" />
         <span class="truncate">{{ user.name }}</span>
       </Button>
