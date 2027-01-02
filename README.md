@@ -12,6 +12,11 @@
 
 ![Snipaste_2026-12-29_20-36-01](./assets/Snipaste_2026-12-29_20-36-01.jpg)
 
+<p align="center">
+  <img src="./assets/Snipaste_2027-01-02_13-52-41.png" alt="播放页截图" width="44%">
+  <img src="./assets/Snipaste_2027-01-02_13-59-19.png" alt="设置对话框截图" width="44%">
+</p>
+
 ## 功能
 
 - **番剧库 / 播放**：播放列表卡片网格；播放页为视频 + 番剧信息 + 选集 / 曲目列表；原生 `<video>` 播放 mp4（服务端支持 Range 拖动），上一集 / 下一集，音乐 / MV 同样可播。
