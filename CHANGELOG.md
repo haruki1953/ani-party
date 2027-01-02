@@ -8,6 +8,18 @@
 
 ## [Unreleased]
 
+## [v0.1.9] - 2027-01-02
+
+### 变更
+- 前端桌面布局适配较窄窗口：主界面最小宽度 890px，窄于该宽度时横向滚动；页面宽度小于 1100px 时顶栏隐藏 Logo 与 AniParty、收紧昵称按钮宽度，播放页改为纵向依次显示选集、播放列表详情（宽屏仍并排）。
+
+### 修复
+- 修复播放列表简介较长时左侧封面被强制拉伸变形的问题。
+- 修复窗口窄于 890px 出现横向滚动条时同时出现多余纵向滚动条的问题。
+
+### 文档与运维
+- 补充低速重连在 Cloudflare 代理线路上的实测参考记录，并同步窄屏布局约定到 `AGENTS.md`。
+
 ## [v0.1.8] - 2027-01-01
 
 ### 变更
@@ -93,7 +105,11 @@
 - 同一用户多标签页被顶号后，旧页面不再重连。
 - 补齐 `data-*` 自定义变体，修复开关与单选框样式不生效。
 
-[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.5...main
+[Unreleased]: https://github.com/haruki1953/ani-party/compare/v0.1.9...main
+[v0.1.9]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.9
+[v0.1.8]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.8
+[v0.1.7]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.7
+[v0.1.6]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.6
 [v0.1.5]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.5
 [v0.1.4]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.4
 [v0.1.3]: https://github.com/haruki1953/ani-party/releases/tag/v0.1.3
